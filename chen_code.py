@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+chen code —— 一个类似 Qwen Code / Claude Code 的终端编码助手（agentic CLI）。
+
+特性：
+  - 调用在线 OpenAI 兼容 API（base_url / api_key / model 由配置提供，密钥不写进代码）
+  - agentic：模型可调用工具读文件、列目录、写文件、执行只读/受控命令
+  - 代码生成 + 解释：回复里的 ```代码块``` 会高亮提示，可用 /save 存到文件
+  - 多行输入、对话历史、/file 引用文件内容
+
+用法：
+  python3 chen_code.py            # 首次运行进入配置向导
+  python3 chen_code.py --config   # 重新配置
+  python3 chen_code.py --mock     # 离线演示（无需 API，测试界面/工具）
+
+配置存 ~/.config/chen-code/config.json（权限 600），密钥从环境变量 CHEN_CODE_API_KEY
+或向导输入读取，绝不写进源码。
+"""
+import os
+import sys
+import json
+import getpass
+import argparse
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+# 仅使用标准库（urllib），不需要额外安装 requests，Termux / 本地都可直接运行。
+
+CONFIG_DIR = Path(os.environ.get("CHEN_CODE_CONFIG_DIR", "~/.config/chen-code")).expanduser()
+CONFIG_FILE = CONFIG_DIR / "config.json"
+HISTORY_FILE = CONFIG_DIR / "history.jsonl"
+DEFAULT_BASE = "https://api.openai.com/v1"
+
+SYSTEM_PROMPT = """你是「尘 code」，一个运行在用户终端里的编码助手。你的行为类似 Claude Code / Qwen Code：
+- 直接、简洁，用中文回复（用户用中文时）。
+- 用户要求写代码时，给出可运行的代码（用 ```语言 代码块），并在代码后用一小段话解释关键点；不要长篇大论。
+- 你可以调用工具读取本地文件、列目录、写文件、执行受控命令。需要看文件内容时先调用 read_file，不要凭空猜测。
+- 修改文件前先读取原内容，写文件要用 write_file 给出完整内容。
+- 执行命令要谨慎，只做用户要求的、非破坏性的操作；run_command 会要求用户确认。
+- 一次只做必要的工具调用，拿到结果后给出结论。不要臆造文件内容或执行结果。"""
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "读取本地文本文件内容（最多 20000 字符）。",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "文件绝对路径或相对当前目录的路径"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "列出本地目录内容。",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "目录路径，默认当前目录"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "把完整内容写入本地文件（覆盖）。调用前通常应先 read_file。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "目标文件路径"},
+                    "content": {"type": "string", "description": "要写入的完整文件内容"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "执行一条 shell 命令并返回输出（需用户确认；只读/非破坏性优先）。",
+            "parameters": {
+                "type": "object",
+                "properties": {"command": {"type": "string", "description": "要执行的 shell 命令"}},
+                "required": ["command"],
+            },
+        },
+    },
+]
+
+
+# ---------------------------------------------------------------- 配置
+def atomic_write_json(path: Path, data: dict, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp~")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
+
+def load_config():
+    if CONFIG_FILE.exists():
+        try:
+            return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def setup_config(force=False):
+    cfg = load_config()
+    if cfg and not force:
+        return cfg
+    print("== 尘 code 配置向导 ==")
+    base = input(f"API Base URL（OpenAI 兼容，回车用 {DEFAULT_BASE}）: ").strip() or DEFAULT_BASE
+    key_env = os.environ.get("CHEN_CODE_API_KEY", "")
+    if key_env:
+        print("API Key: 已从环境变量 CHEN_CODE_API_KEY 读取")
+        key = key_env
+    else:
+        key = getpass.getpass("API Key（隐藏输入）: ").strip()
+    model = input("模型名（如 gpt-4o-mini / deepseek-v4.1-flash，回车用默认）: ").strip() or "gpt-4o-mini"
+    cfg = {"base_url": base, "api_key": key, "model": model}
+    atomic_write_json(CONFIG_FILE, cfg)
+    print(f"配置已保存到 {CONFIG_FILE}（权限 600）")
+    return cfg
+
+
+# ---------------------------------------------------------------- API
+class Client:
+    def __init__(self, cfg, mock=False):
+        self.cfg = cfg
+        self.mock = mock
+        self.base = cfg.get("base_url", DEFAULT_BASE).rstrip("/")
+        self.model = cfg.get("model", "gpt-4o-mini")
+        self.key = cfg.get("api_key", "")
+
+    def chat(self, messages, tools=None):
+        if self.mock:
+            return self._mock_reply(messages)
+        url = f"{self.base}/chat/completions"
+        payload = {"model": self.model, "messages": messages, "temperature": 0.3, "stream": False}
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"}
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")[:400] if e.fp else ""
+            raise RuntimeError(f"API {e.code}: {detail}")
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"网络错误: {e.reason}")
+        try:
+            resp_json = json.loads(body)
+        except Exception as e:
+            raise RuntimeError(f"API 返回非 JSON: {body[:200]}")
+        return resp_json["choices"][0]["message"]
+
+    def _mock_reply(self, messages):
+        # 离线演示：若上一条是工具结果，则总结；否则返回一段示例代码
+        last = messages[-1]
+        if last.get("role") == "tool":
+            return {"role": "assistant", "content": f"（演示）已读到工具结果，长度 {len(str(last.get('content','')))} 字符。"}
+        return {
+            "role": "assistant",
+            "content": "（离线演示模式）\n```python\ndef hello(name: str) -> str:\n    return f\"你好，{name}\"\n```\n示例函数，接收名字并返回问候语。",
+        }
+
+
+# ---------------------------------------------------------------- 工具执行
+def tool_read_file(path: str) -> str:
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    if not p.exists():
+        return f"[错误] 文件不存在: {p}"
+    if p.stat().st_size > 200000:
+        return "[错误] 文件过大（>200KB），请用更精确的路径"
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        return text[:20000]
+    except Exception as e:
+        return f"[错误] {e}"
+
+
+def tool_list_dir(path: str) -> str:
+    p = Path(path or ".").expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    if not p.is_dir():
+        return f"[错误] 不是目录: {p}"
+    try:
+        items = sorted(p.iterdir())
+        lines = []
+        for it in items[:200]:
+            kind = "d" if it.is_dir() else "-"
+            size = it.stat().st_size if it.is_file() else 0
+            lines.append(f"{kind} {size:>10}  {it.name}")
+        return "\n".join(lines) or "（空目录）"
+    except Exception as e:
+        return f"[错误] {e}"
+
+
+def tool_write_file(path: str, content: str) -> str:
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        return f"已写入 {p}（{len(content)} 字符）"
+    except Exception as e:
+        return f"[错误] 写入失败: {e}"
+
+
+DANGEROUS = ("rm -rf", "mkfs", "dd if=", "shutdown", "reboot", ":(){", "chmod -R 777", "sudo ")
+
+
+def tool_run_command(command: str) -> str:
+    print(f"\n[执行命令] {command}")
+    if any(d in command for d in DANGEROUS):
+        return "[拒绝] 检测到危险命令，未执行"
+    ans = input("确认执行？[y/N]: ").strip().lower()
+    if ans != "y":
+        return "[取消] 用户未确认"
+    try:
+        r = subprocess.run(command, shell=True, cwd=str(Path.cwd()), capture_output=True, text=True, timeout=120)
+        out = (r.stdout or "") + ("\n[stderr]\n" + r.stderr if r.stderr else "")
+        return (out[:20000] or f"（无输出，退出码 {r.returncode}）")
+    except Exception as e:
+        return f"[错误] {e}"
+
+
+def execute_tool(name, args):
+    try:
+        if name == "read_file":
+            return tool_read_file(args["path"])
+        if name == "list_dir":
+            return tool_list_dir(args.get("path", "."))
+        if name == "write_file":
+            return tool_write_file(args["path"], args["content"])
+        if name == "run_command":
+            return tool_run_command(args["command"])
+        return f"[错误] 未知工具: {name}"
+    except Exception as e:
+        return f"[错误] 参数或执行失败: {e}"
+
+
+# ---------------------------------------------------------------- 渲染/历史
+def render_content(text: str):
+    """简单渲染：把代码块用醒目分隔线包起来。"""
+    parts = text.split("```")
+    for i, p in enumerate(parts):
+        if i % 2 == 1:
+            print("  ┌─ 代码 " + "─" * 50)
+            body = p.split("\n", 1)
+            lang = body[0].strip() if body else ""
+            code = body[1] if len(body) > 1 else p
+            if lang:
+                print(f"  │ [{lang}]")
+            for line in code.rstrip("\n").split("\n"):
+                print("  │ " + line)
+            print("  └" + "─" * 58)
+        else:
+            for line in p.rstrip("\n").split("\n"):
+                if line.strip():
+                    print("  " + line)
+
+
+def extract_last_code(messages):
+    for m in reversed(messages):
+        if m.get("role") == "assistant":
+            text = m.get("content") or ""
+            parts = text.split("```")
+            for i in range(1, len(parts), 2):
+                body = parts[i].split("\n", 1)
+                code = body[1] if len(body) > 1 else parts[i]
+                return code.rstrip("\n")
+    return None
+
+
+def append_history(role, content):
+    try:
+        with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"role": role, "content": content}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- 主循环
+def read_multiline(first):
+    """读取用户输入；支持三引号包裹多行，或首行以 \\ 结尾续行。"""
+    lines = [first]
+    buf = first.strip()
+    if buf.startswith('"""') or buf.startswith("'''"):
+        q = buf[:3]
+        if buf.count(q) >= 2 and len(buf) > 6:
+            return buf[3:-3]
+        while True:
+            nxt = input("... ")
+            lines.append(nxt)
+            if q in nxt:
+                return "\n".join(lines)[3:-3]
+    while lines[-1].rstrip().endswith("\\"):
+        lines[-1] = lines[-1].rstrip()[:-1]
+        nxt = input("... ")
+        lines.append(nxt)
+    return "\n".join(lines)
+
+
+def show_help():
+    print("命令：")
+    print("  /help            显示帮助")
+    print("  /clear           清空当前对话上下文")
+    print("  /file <路径>     把文件内容作为下一条消息附上")
+    print("  /save <路径>     把上一条回复中的代码块存到文件")
+    print("  /history         查看最近历史（保存于 ~/.config/chen-code/history.jsonl）")
+    print("  /config          重新配置 API")
+    print("  /mock            切换离线演示模式（无需 API）")
+    print("  /exit            退出")
+    print("提示：输入用三引号 \"\"\"...\"\"\" 包裹可写多行；行尾加 \\ 可续行。")
+
+
+def interactive(client, mock=False):
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    print("尘 code 已就绪。输入需求开始；/help 查看命令，/exit 退出。")
+    if mock:
+        print("[离线演示模式] 无需 API，工具调用会返回占位结果。")
+    while True:
+        try:
+            first = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not first:
+            continue
+        if first in ("/exit", "/quit", "/q"):
+            break
+        if first == "/help":
+            show_help(); continue
+        if first == "/clear":
+            messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+            print("上下文已清空。"); continue
+        if first == "/config":
+            client.cfg = setup_config(force=True)
+            client.base = client.cfg.get("base_url", DEFAULT_BASE).rstrip("/")
+            client.model = client.cfg.get("model", "gpt-4o-mini")
+            client.key = client.cfg.get("api_key", "")
+            continue
+        if first == "/mock":
+            mock = not mock
+            client.mock = mock
+            print(f"离线演示模式：{'开' if mock else '关'}")
+            continue
+        if first == "/history":
+            if HISTORY_FILE.exists():
+                for l in HISTORY_FILE.read_text(encoding="utf-8").splitlines()[-10:]:
+                    try:
+                        d = json.loads(l)
+                        print(f"[{d['role']}] {d['content'][:120]}")
+                    except Exception:
+                        pass
+            else:
+                print("（暂无历史）")
+            continue
+        if first.startswith("/save "):
+            path = first[6:].strip()
+            code = extract_last_code(messages)
+            if not code:
+                print("上一条回复里没有代码块")
+            else:
+                print(tool_write_file(path, code))
+            continue
+        if first.startswith("/file "):
+            path = first[6:].strip()
+            content = tool_read_file(path)
+            first = f"请参考下面这个文件的内容：\n\n--- {path} ---\n{content}\n--- 文件结束 ---\n\n（用户未提出其它要求时，先简述文件内容。）"
+        else:
+            first = read_multiline(first)
+
+        messages.append({"role": "user", "content": first})
+        append_history("user", first)
+
+        # agentic 循环：模型可能多次调用工具
+        for _ in range(12):
+            try:
+                msg = client.chat(messages, tools=TOOLS)
+            except Exception as e:
+                print(f"[API 错误] {e}")
+                break
+            tool_calls = msg.get("tool_calls") or []
+            content = msg.get("content") or ""
+            if not tool_calls:
+                messages.append({"role": "assistant", "content": content})
+                append_history("assistant", content)
+                print()
+                render_content(content)
+                break
+            messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
+            for tc in tool_calls:
+                fn = tc.get("function") or {}
+                name = fn.get("name", "")
+                raw = fn.get("arguments", "{}")
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
+                print(f"\n[调用工具] {name} {json.dumps(args, ensure_ascii=False)[:200]}")
+                result = execute_tool(name, args)
+                print(f"[工具结果] {result[:400]}")
+                messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
+        else:
+            print("[提示] 达到工具调用上限，已停止本轮。")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="尘 code —— 终端编码助手")
+    ap.add_argument("--config", action="store_true", help="重新配置 API")
+    ap.add_argument("--mock", action="store_true", help="离线演示（无需 API）")
+    args = ap.parse_args()
+    if args.mock:
+        # 离线演示不需要真实密钥，跳过向导（也不读 stdin，方便管道测试）
+        cfg = {"base_url": DEFAULT_BASE, "api_key": "mock", "model": "mock"}
+    else:
+        cfg = setup_config(force=args.config)
+    client = Client(cfg, mock=args.mock)
+    interactive(client, mock=args.mock)
+
+
+if __name__ == "__main__":
+    main()
