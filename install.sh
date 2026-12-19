@@ -34,6 +34,10 @@ if [ "$(cd "$DEST_DIR" && pwd)" != "$SRC_DIR" ]; then
   chmod +x "$DEST_DIR/chen_code.py"
   [ -f "$SRC_DIR/README.md" ] && cp -f "$SRC_DIR/README.md" "$DEST_DIR/README.md"
   [ -f "$SRC_DIR/install.sh" ] && cp -f "$SRC_DIR/install.sh" "$DEST_DIR/install.sh"
+  if [ -d "$SRC_DIR/pi-extensions" ]; then
+    mkdir -p "$DEST_DIR/pi-extensions"
+    cp -f "$SRC_DIR/pi-extensions/"*.ts "$DEST_DIR/pi-extensions/" 2>/dev/null || true
+  fi
 fi
 echo "已安装 chen code 到: $DEST_DIR/chen_code.py"
 

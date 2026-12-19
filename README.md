@@ -63,6 +63,28 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 
 常用 Pi 命令：`/help`、`/model`、`/new`、`/resume`、`/compact`、`/thinking`；退出用 `/exit` 或 `Ctrl+C`。其余 Pi 参数直接透传，例如 `chen code --continue`、`chen code --print "写个快排"`。
 
+## 指令（与 chen 对齐，适配在线 API）
+
+| 指令 | 说明 |
+| --- | --- |
+| `/exit` | 退出尘 code |
+| `/chen-new` | 开始新会话（内置 `/new` 也可用） |
+| `/create-key [备注名]` | 设置/更新在线 API Key（隐藏输入，不回显） |
+| `/URL [setting]` | 查看当前在线 API Base URL；`/URL setting` 设置新的 Base URL |
+| `/url` | `/URL` 的别名 |
+| `/kill key <名称>` | 清除已保存的在线 API Key |
+| `/chat ...` | 加密对话管理（与 chen 相同：列对话 / 改名 / 删除 / 恢复） |
+| `/ctx [N]` | 查看或修改在线模型的上下文窗口 `contextWindow`（默认 128000） |
+| `/t [N]` | 线程数设置（在线 API 不适用，仅 chen 本地 llama-server 使用） |
+| `/models` | 列出当前在线模型与已添加的云端模型 |
+| `/add-model` | 添加一个 OpenAI 兼容云端模型（URL、模型名、API Key 不回显） |
+| `/del-model <名称>` | 删除一个云端模型 |
+| `/chen-model` | 切换当前在线模型或已添加的云端模型（`/model` 内置为选择器） |
+
+> 与 chen 的区别：chen 的 `/create-key`、`/kill key`、`/URL setting`、`/ctx`、`/t` 面向本地 llama-server；
+> 尘 code 是纯在线 API 工具，因此 `/create-key`、`/kill key`、`/URL setting`、`/ctx` 改为管理尘 code 自己的在线 API 配置，
+> `/t` 保留指令名但提示在线 API 不适用；`/models`、`/add-model`、`/del-model`、`/chen-model` 管理额外的云端模型并保存到 `~/.config/chen-code/config.json`。
+
 ### 旧版简单 REPL（`--simple`）
 
 | 命令 | 说明 |
@@ -82,6 +104,7 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 chen-code/
 ├── chen_code.py   入口（配置向导 + 生成独立 Pi agent 目录 + 启动 Pi；--simple 为旧 REPL）
 ├── install.sh     部署与 chen code 快捷启动安装
+├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 自定义头部/标题
 └── README.md      本说明
 
 ~/.config/chen-code/

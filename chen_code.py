@@ -272,9 +272,16 @@ def sync_pi_agent(cfg):
     settings.setdefault("compaction", {"enabled": True})
     atomic_write_json(settings_path, settings)
 
-    # 身份提示（APPEND_SYSTEM.md）与界面定制扩展（启动头部 + 标题）
+    # 身份提示（APPEND_SYSTEM.md）与扩展（完整指令集 + 界面定制）
     (agent_dir / "APPEND_SYSTEM.md").write_text(APPEND_SYSTEM, encoding="utf-8")
-    (agent_dir / "extensions" / "chen-code.ts").write_text(EXTENSION_TS, encoding="utf-8")
+    ext_dst = agent_dir / "extensions" / "chen-code.ts"
+    ext_src = Path(__file__).resolve().parent / "pi-extensions" / "chen-code.ts"
+    if not ext_src.exists():
+        ext_src = Path("/root/默认工作区/chen-code/pi-extensions/chen-code.ts")
+    if ext_src.exists():
+        shutil.copyfile(ext_src, ext_dst)
+    else:
+        ext_dst.write_text(EXTENSION_TS, encoding="utf-8")
     return agent_dir
 
 
