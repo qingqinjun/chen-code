@@ -33,7 +33,67 @@ from pathlib import Path
 CONFIG_DIR = Path(os.environ.get("CHEN_CODE_CONFIG_DIR", "~/.config/chen-code")).expanduser()
 CONFIG_FILE = CONFIG_DIR / "config.json"
 HISTORY_FILE = CONFIG_DIR / "history.jsonl"
+# 独立于 chen 的 Pi agent 目录（settings/模型/身份提示/扩展/会话都隔离）
+AGENT_DIR = CONFIG_DIR / "pi-agent"
 DEFAULT_BASE = "https://api.openai.com/v1"
+DEFAULT_CONTEXT_WINDOW = 128000
+DEFAULT_MAX_TOKENS = 16384
+VERSION = "0.2.0"
+
+HELP_TEXT = """尘 code —— 终端编码助手（Pi 全屏界面，类似 chen / Qwen Code / Claude Code）
+
+用法:
+  chen code                    启动尘 code 全屏界面（首次运行进入 API 配置向导）
+  chen code --config           重新配置在线 API（Base URL / API Key / 模型）
+  chen code --setup            只生成 Pi 独立配置并退出（不启动界面）
+  chen code --simple [--mock]  旧版简单终端 REPL（--mock 为离线演示）
+  chen code --help             显示本帮助
+  chen code [Pi 参数...]       其余参数透传给 Pi，例如 --print "..." / --continue / --resume
+
+环境变量:
+  CHEN_CODE_API_KEY / CHEN_CODE_BASE_URL / CHEN_CODE_MODEL  临时覆盖在线 API 配置
+  CHEN_CODE_PI_BIN            指定 pi 可执行文件路径
+  CHEN_CODE_CONFIG_DIR        配置目录（默认 ~/.config/chen-code）
+"""
+
+# 注入到 Pi 系统提示的身份说明（写入独立 agent 目录的 APPEND_SYSTEM.md）
+APPEND_SYSTEM = """# 身份（尘 code）
+- 你是「尘 code」，一个运行在用户终端里的中文编码助手（在线 API），擅长代码生成、解释与轻量工程协助。
+- 用户叫你“尘 code”“尘code”“chen code”等，是在称呼你；不要把这个名字当成用户的名字。
+- 被问到“你是谁 / 你叫什么名字”时，回答：“我是尘 code，你的终端编码助手。”
+- 默认用中文回复，回答简洁直接；写代码时给出完整可运行的代码（```语言 代码块），并用一小段话解释关键点。
+- 修改文件前先读取原内容；不臆造文件内容或执行结果；执行有副作用的命令前先确认。
+"""
+
+# Pi 扩展：自定义启动头部与终端标题，让尘 code 成为独立界面（不影响 chen 的 ~/.pi/agent）
+EXTENSION_TS = r'''export default function (pi: any) {
+  pi.on("session_start", async (_event: any, ctx: any) => {
+    if (ctx.mode !== "tui") return;
+    if (ctx.ui && typeof ctx.ui.setTitle === "function") {
+      ctx.ui.setTitle("尘 code");
+    }
+    if (ctx.ui && typeof ctx.ui.setHeader === "function") {
+      ctx.ui.setHeader((_tui: any, theme: any) => ({
+        render(_width: number): string[] {
+          const title = theme.fg("accent", "尘 code");
+          const sub = theme.fg("muted", "  终端编码助手 · 在线 API");
+          const hint = theme.fg("dim", "输入需求开始，/help 查看命令；/exit 或 Ctrl+C 退出");
+          return ["", "  " + title + sub, "  " + hint, ""];
+        },
+        invalidate() {},
+      }));
+    }
+  });
+
+  pi.registerCommand("exit", {
+    description: "退出尘 code",
+    handler: async (_args: any, ctx: any) => {
+      try { ctx.ui.notify("正在退出尘 code ...", "info"); } catch {}
+      ctx.shutdown();
+    },
+  });
+}
+'''
 
 SYSTEM_PROMPT = """你是「尘 code」，一个运行在用户终端里的编码助手。你的行为类似 Claude Code / Qwen Code：
 - 直接、简洁，用中文回复（用户用中文时）。
@@ -126,19 +186,139 @@ def setup_config(force=False):
     cfg = load_config()
     if cfg and not force:
         return cfg
+    old = cfg or {}
     print("== 尘 code 配置向导 ==")
-    base = input(f"API Base URL（OpenAI 兼容，回车用 {DEFAULT_BASE}）: ").strip() or DEFAULT_BASE
-    key_env = os.environ.get("CHEN_CODE_API_KEY", "")
+    base_default = os.environ.get("CHEN_CODE_BASE_URL", "").strip() or old.get("base_url") or DEFAULT_BASE
+    base = input(f"API Base URL（OpenAI 兼容，回车用 {base_default}）: ").strip() or base_default
+    key_env = os.environ.get("CHEN_CODE_API_KEY", "").strip()
+    old_key = old.get("api_key", "")
     if key_env:
         print("API Key: 已从环境变量 CHEN_CODE_API_KEY 读取")
         key = key_env
     else:
-        key = getpass.getpass("API Key（隐藏输入）: ").strip()
-    model = input("模型名（如 gpt-4o-mini / deepseek-v4.1-flash，回车用默认）: ").strip() or "gpt-4o-mini"
-    cfg = {"base_url": base, "api_key": key, "model": model}
+        prompt = "API Key（隐藏输入，回车沿用已保存的 Key）: " if old_key else "API Key（隐藏输入）: "
+        entered = getpass.getpass(prompt).strip()
+        key = entered or old_key
+    model_default = os.environ.get("CHEN_CODE_MODEL", "").strip() or old.get("model") or "gpt-4o-mini"
+    model = input(f"模型名（如 gpt-4o-mini / deepseek-v4.1-flash，回车用 {model_default}）: ").strip() or model_default
+    cfg = {"base_url": base.rstrip("/"), "api_key": key, "model": model}
+    for k in ("context_window", "max_tokens"):
+        if k in old:
+            cfg[k] = old[k]
     atomic_write_json(CONFIG_FILE, cfg)
     print(f"配置已保存到 {CONFIG_FILE}（权限 600）")
     return cfg
+
+
+def effective_config(cfg):
+    """在配置基础上应用环境变量覆盖，并补齐默认值。"""
+    out = dict(cfg or {})
+    env_base = os.environ.get("CHEN_CODE_BASE_URL", "").strip()
+    env_key = os.environ.get("CHEN_CODE_API_KEY", "").strip()
+    env_model = os.environ.get("CHEN_CODE_MODEL", "").strip()
+    out["base_url"] = (env_base or out.get("base_url") or DEFAULT_BASE).rstrip("/")
+    out["api_key"] = env_key or out.get("api_key") or ""
+    out["model"] = env_model or out.get("model") or "gpt-4o-mini"
+    out.setdefault("context_window", DEFAULT_CONTEXT_WINDOW)
+    out.setdefault("max_tokens", DEFAULT_MAX_TOKENS)
+    return out
+
+
+def sync_pi_agent(cfg):
+    """生成尘 code 专用的 Pi agent 目录（与 chen 的 ~/.pi/agent 隔离）。
+    在线 API 密钥不写入 models.json，使用 $CHEN_CODE_API_KEY 环境变量插值。"""
+    agent_dir = AGENT_DIR
+    (agent_dir / "extensions").mkdir(parents=True, exist_ok=True)
+
+    model = cfg["model"]
+    models = {
+        "$schema": "https://pi.dev/schemas/models.schema.json",
+        "providers": {
+            "chen-code": {
+                "name": "尘 code",
+                "baseUrl": cfg["base_url"].rstrip("/"),
+                "api": "openai-completions",
+                "apiKey": "$CHEN_CODE_API_KEY",
+                "models": [
+                    {
+                        "id": model,
+                        "name": model,
+                        "reasoning": False,
+                        "contextWindow": int(cfg.get("context_window", DEFAULT_CONTEXT_WINDOW)),
+                        "maxTokens": int(cfg.get("max_tokens", DEFAULT_MAX_TOKENS)),
+                    }
+                ],
+            }
+        },
+    }
+    atomic_write_json(agent_dir / "models.json", models)
+
+    settings_path = agent_dir / "settings.json"
+    settings = {}
+    if settings_path.exists():
+        try:
+            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                settings = loaded
+        except Exception:
+            settings = {}
+    settings["$schema"] = "https://pi.dev/schemas/settings.schema.json"
+    settings["defaultProvider"] = "chen-code"
+    settings["defaultModel"] = model
+    settings.setdefault("defaultThinkingLevel", "off")
+    settings.setdefault("hideThinkingBlock", False)
+    settings.setdefault("tuiMode", "fullscreen")
+    settings.setdefault("quietStartup", "header")
+    settings.setdefault("compaction", {"enabled": True})
+    atomic_write_json(settings_path, settings)
+
+    # 身份提示（APPEND_SYSTEM.md）与界面定制扩展（启动头部 + 标题）
+    (agent_dir / "APPEND_SYSTEM.md").write_text(APPEND_SYSTEM, encoding="utf-8")
+    (agent_dir / "extensions" / "chen-code.ts").write_text(EXTENSION_TS, encoding="utf-8")
+    return agent_dir
+
+
+def find_pi():
+    """定位 Pi 可执行文件：环境变量 > PATH > chen-tools 缓存 > Termux/本机常见位置。"""
+    cands = []
+    env = os.environ.get("CHEN_CODE_PI_BIN", "").strip()
+    if env:
+        cands.append(env)
+    w = shutil.which("pi")
+    if w:
+        cands.append(w)
+    home = Path.home()
+    prefix = os.environ.get("PREFIX", "")
+    if prefix:
+        cands.append(os.path.join(prefix, "bin", "pi"))
+    cands += [
+        str(home / ".cache/chen-tools/pi/node_modules/.bin/pi"),
+        "/root/.cache/chen-tools/pi/node_modules/.bin/pi",
+        str(home / ".npm-global/bin/pi"),
+        str(home / ".local/bin/pi"),
+        "/usr/local/bin/pi",
+        "/usr/bin/pi",
+    ]
+    for c in cands:
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def launch_pi(cfg, extra_args):
+    """用独立 agent dir 启动 Pi（与 chen 相同的全屏界面），在线 API 由 models.json 提供。"""
+    pi = find_pi()
+    if not pi:
+        print("[chen-code] 找不到 Pi（pi 命令）。请先部署 chen（termux/deploy.sh 会安装 Pi 1.10.0），"
+              "或用 CHEN_CODE_PI_BIN 指定 pi 路径。", file=sys.stderr)
+        return 1
+    agent_dir = sync_pi_agent(cfg)
+    env = os.environ.copy()
+    env["PI_CODING_AGENT_DIR"] = str(agent_dir)
+    env["CHEN_CODE_API_KEY"] = cfg.get("api_key", "")
+    cmd = [pi, "--agent-dir", str(agent_dir), "--provider", "chen-code", "--model", cfg["model"]]
+    cmd += list(extra_args)
+    os.execvpe(pi, cmd, env)
 
 
 # ---------------------------------------------------------------- API
@@ -433,18 +613,61 @@ def interactive(client, mock=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="尘 code —— 终端编码助手")
-    ap.add_argument("--config", action="store_true", help="重新配置 API")
-    ap.add_argument("--mock", action="store_true", help="离线演示（无需 API）")
-    args = ap.parse_args()
-    if args.mock:
-        # 离线演示不需要真实密钥，跳过向导（也不读 stdin，方便管道测试）
-        cfg = {"base_url": DEFAULT_BASE, "api_key": "mock", "model": "mock"}
-    else:
-        cfg = setup_config(force=args.config)
-    client = Client(cfg, mock=args.mock)
-    interactive(client, mock=args.mock)
+    argv = list(sys.argv[1:])
+    force_config = False
+    while argv and argv[0] == "--config":
+        force_config = True
+        argv = argv[1:]
+
+    if argv and argv[0] in ("--help", "-h"):
+        print(HELP_TEXT)
+        return 0
+    if argv and argv[0] == "--version":
+        print(f"chen code {VERSION}")
+        return 0
+
+    # 旧版简单终端 REPL（保留为 --simple；--mock 为离线演示）
+    if argv and argv[0] in ("--simple", "--mock"):
+        mock = False
+        rest = []
+        for a in argv:
+            if a == "--mock":
+                mock = True
+            elif a == "--simple":
+                continue
+            elif a == "--config":
+                force_config = True
+            else:
+                rest.append(a)
+        if rest:
+            print(f"未知参数: {' '.join(rest)}", file=sys.stderr)
+            return 2
+        if mock:
+            cfg = {"base_url": DEFAULT_BASE, "api_key": "mock", "model": "mock"}
+        else:
+            cfg = effective_config(setup_config(force=force_config))
+        client = Client(cfg, mock=mock)
+        interactive(client, mock=mock)
+        return 0
+
+    # 只生成 Pi 独立配置，不启动界面（便于排查/脚本使用）
+    if argv and argv[0] == "--setup":
+        cfg = effective_config(setup_config(force=force_config))
+        agent_dir = sync_pi_agent(cfg)
+        print(f"Pi agent 目录: {agent_dir}")
+        print(f"provider: chen-code   model: {cfg['model']}")
+        print(f"base_url: {cfg['base_url']}")
+        print("api_key: 已设置" if cfg.get("api_key") else "api_key: 未设置")
+        return 0
+
+    # 默认：配置向导（首次/--config）→ 生成独立 agent 目录 → 启动 Pi 全屏界面
+    cfg = effective_config(setup_config(force=force_config))
+    if not cfg.get("api_key"):
+        print("[chen-code] API Key 为空，请运行 `chen code --config` 配置。", file=sys.stderr)
+        return 1
+    rc = launch_pi(cfg, argv)
+    return rc or 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
