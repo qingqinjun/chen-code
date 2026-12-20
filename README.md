@@ -4,6 +4,33 @@
 
 仓库：<https://github.com/qingqinjun/chen-code>
 
+## 一键开始（只需访问 GitHub）
+
+本仓库包含全部安装脚本、一键下载脚本和自带插件；模型文件（约 2.6GB）托管在魔搭 CDN，`pull-model.sh` 会自动下载，**不需要另外去魔搭找地址**。直接照着下面做即可：
+
+```bash
+git clone --depth 1 https://github.com/qingqinjun/chen-code.git
+cd chen-code
+bash install.sh          # 安装 chen code + 把联网搜索/人味写作/视觉插件装到 chen 与 chen code
+bash pull-model.sh       # 一键下载模型、对话模板、使用说明并更新插件（断点续传，默认到 尘-基座试用 目录）
+chen code                # 启动尘 code（首次按提示配置在线 API）；或输入 chen 启动本地尘
+```
+
+安装后也可以直接用快捷命令（等价于 `bash pull-model.sh`）：
+
+```bash
+chen code pull           # 或 chen pull
+```
+
+只取下载脚本、不克隆整个仓库（从 GitHub 获取脚本）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qingqinjun/chen-code/main/pull-model.sh -o /tmp/pull-model.sh
+bash /tmp/pull-model.sh "/storage/emulated/0/AI模型/06_模型/尘-基座试用"
+```
+
+> 模型文件本身（`尘-基座-Q4_K_M.gguf` 等）因体积放在魔搭：<https://modelscope.cn/models/qingqinjun/chen-spark26-4b-q4-km>；GitHub 仓库里放的是下载脚本、插件与说明。你只需记住 GitHub 这个入口，命令会自动从魔搭拉取。Cherry Studio 直接识图的配置见下文「Cherry Studio 等客户端直接识图（视觉桥接代理）」。
+
 ## 特性
 
 - **与 chen 相同的全屏终端界面**（Pi TUI）：头部显示「尘 code · 终端编码助手 · 在线 API」，终端标题为「尘 code」。

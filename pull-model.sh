@@ -13,7 +13,7 @@ set -euo pipefail
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   echo "用法: chen pull [目标目录]"
   echo "  从 ModelScope 拉取尘模型（qingqinjun/chen-spark26-4b-q4-km）"
-  echo "  默认目录: 脚本所在目录（尘-基座试用）或 \$CHEN_MODEL_DIR"
+  echo "  默认目录: 尘-基座试用（在模型目录内运行则用脚本所在目录）或 \$CHEN_MODEL_DIR"
   echo "  已存在且大小正确的文件会跳过；中断后重跑会断点续传。"
   exit 0
 fi
@@ -22,12 +22,20 @@ REPO="${CHEN_MODEL_REPO:-qingqinjun/chen-spark26-4b-q4-km}"
 REVISION="${CHEN_MODEL_REVISION:-master}"
 BASE="https://modelscope.cn/api/v1/models/${REPO}/repo"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_DEST="/storage/emulated/0/AI模型/06_模型/尘-基座试用"
 if [ -n "${1:-}" ]; then
   DEST_DIR="$1"
 elif [ -n "${CHEN_MODEL_DIR:-}" ]; then
   DEST_DIR="$CHEN_MODEL_DIR"
+elif [ -f "$SCRIPT_DIR/start.sh" ] || [ "$(basename "$SCRIPT_DIR")" = "尘-基座试用" ]; then
+  # 在模型部署目录里运行：直接下载到脚本所在目录
+  DEST_DIR="$SCRIPT_DIR"
+elif [ -d "$DEFAULT_DEST" ] || [ -d "/storage/emulated/0/AI模型/06_模型" ]; then
+  # 在克隆的 GitHub 仓库里运行：默认放到尘的模型目录
+  DEST_DIR="$DEFAULT_DEST"
 else
-  DEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  DEST_DIR="$SCRIPT_DIR"
 fi
 mkdir -p "$DEST_DIR"
 
