@@ -146,6 +146,16 @@ if [ -t 1 ]; then
 fi
 
 export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-/root/.pi/agent}"
+# 会话存档统一放共享目录；旧的私有 sessions/ 里的记录首次启动时自动复制过去。
+SESSION_DIR="${CHEN_SESSION_DIR:-/storage/emulated/0/AI工作区/会话}"
+mkdir -p "$SESSION_DIR" 2>/dev/null || true
+if [ -d "$PI_CODING_AGENT_DIR/sessions" ] && [ -w "$SESSION_DIR" ]; then
+  shopt -s nullglob globstar 2>/dev/null || true
+  for _sf in "$PI_CODING_AGENT_DIR/sessions"/**/*.jsonl; do
+    _base="${_sf##*/}"
+    if [ ! -e "$SESSION_DIR/$_base" ]; then cp -f "$_sf" "$SESSION_DIR/$_base" 2>/dev/null || true; fi
+  done
+fi
 # 本机自签 https：让 Node/Pi 信任 ~/.config/chen/tls/cert.pem
 if [ -f /root/.config/chen/tls/cert.pem ]; then
   export NODE_EXTRA_CA_CERTS="/root/.config/chen/tls/cert.pem"
@@ -155,7 +165,7 @@ fi
 HAS_ARGS=0
 for a in "$@"; do case "$a" in --print|-p|--mode|--help|-h|--version) HAS_ARGS=1;; esac; done
 if [ "$HAS_ARGS" = "0" ]; then
-  exec "$PI" --provider chen --model "尘" --thinking "${THINKING:-off}" "$@"
+  exec "$PI" --provider chen --model "尘" --thinking "${THINKING:-off}" --session-dir "$SESSION_DIR" "$@"
 else
-  exec "$PI" --provider chen --model "尘" ${THINKING:+--thinking "$THINKING"} "$@"
+  exec "$PI" --provider chen --model "尘" ${THINKING:+--thinking "$THINKING"} --session-dir "$SESSION_DIR" "$@"
 fi

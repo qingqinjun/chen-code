@@ -365,7 +365,33 @@ def launch_pi(cfg, extra_args):
     env = os.environ.copy()
     env["PI_CODING_AGENT_DIR"] = str(agent_dir)
     env["CHEN_CODE_API_KEY"] = cfg.get("api_key", "")
-    cmd = [pi, "--agent-dir", str(agent_dir), "--provider", "chen-code", "--model", cfg["model"]]
+
+    # 会话存档统一放共享目录（与 chen 共用）；旧的私有 sessions/ 里的记录首次启动时自动复制过去。
+    session_dir = Path(
+        os.environ.get("CHEN_SESSION_DIR")
+        or os.environ.get("CHEN_CODE_SESSION_DIR")
+        or "/storage/emulated/0/AI工作区/会话"
+    )
+    use_session_dir = False
+    try:
+        session_dir.mkdir(parents=True, exist_ok=True)
+        use_session_dir = os.access(session_dir, os.W_OK)
+    except Exception:
+        use_session_dir = False
+
+    cmd = [pi, "--agent-dir", str(agent_dir)]
+    if use_session_dir:
+        old_sessions = agent_dir / "sessions"
+        if old_sessions.is_dir():
+            for old in old_sessions.rglob("*.jsonl"):
+                dst = session_dir / old.name
+                if not dst.exists():
+                    try:
+                        shutil.copyfile(old, dst)
+                    except Exception:
+                        pass
+        cmd += ["--session-dir", str(session_dir)]
+    cmd += ["--provider", "chen-code", "--model", cfg["model"]]
     cmd += list(extra_args)
     os.execvpe(pi, cmd, env)
 
