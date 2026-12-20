@@ -381,14 +381,39 @@ export default function (pi: any) {
     if (ctx.mode !== "tui") return;
     if (ctx.ui && typeof ctx.ui.setTitle === "function") {
       ctx.ui.setTitle("尘 code");
+      try {
+        setTimeout(() => { try { ctx.ui.setTitle("尘 code"); } catch {} }, 400);
+      } catch {}
     }
     if (ctx.ui && typeof ctx.ui.setHeader === "function") {
+      const cfg = ccReadConfig();
+      const model = String(cfg.model || (ctx.model && ctx.model.id) || "未配置");
+      let cwd = "";
+      try {
+        const p = process.cwd();
+        const h = os.homedir();
+        cwd = p.startsWith(h) ? "~" + p.slice(h.length) : p;
+      } catch {}
       ctx.ui.setHeader((_tui: any, theme: any) => ({
         render(_width: number): string[] {
-          const title = theme.fg("accent", "尘 code");
-          const sub = theme.fg("muted", "  终端编码助手 · 在线 API");
-          const hint = theme.fg("dim", "输入需求开始，/help 查看命令；/exit 或 Ctrl+C 退出");
-          return ["", "  " + title + sub, "  " + hint, ""];
+          const accent = (s: string) => theme.fg("accent", s);
+          const muted = (s: string) => theme.fg("muted", s);
+          const dim = (s: string) => theme.fg("dim", s);
+          const text = (s: string) => theme.fg("text", s);
+          return [
+            "",
+            "  " + accent("✻ 尘 code") + dim("  v0.2.0") + muted("  ·  终端编码助手（在线 API）"),
+            "",
+            "  " + dim("模型  ") + text(model) + dim("   (/model 或 /chen-model 切换)"),
+            "  " + dim("目录  ") + text(cwd),
+            "",
+            "  " + accent("Tips for getting started"),
+            "  " + muted("· 直接描述需求：我会先读文件/查项目，再改代码并运行验证"),
+            "  " + muted("· 输入 ") + text("/") + muted(" 打开命令菜单，") + text("Tab") + muted(" 补全；") + text("@") + muted(" 引用文件"),
+            "  " + muted("· ") + text("/new") + muted(" 新会话  ") + text("/resume") + muted(" 继续会话  ") + text("/chat") + muted(" 管理加密对话  ") + text("/help") + muted(" 全部指令  ") + text("/exit") + muted(" 退出"),
+            "  " + muted("· 长对话可用 ") + text("/compact") + muted(" 压缩上下文；输入消息即可开始"),
+            "",
+          ];
         },
         invalidate() {},
       }));

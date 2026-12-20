@@ -224,6 +224,21 @@ def effective_config(cfg):
     return out
 
 
+def load_append_system():
+    """加载提示词文件（prompts/APPEND_SYSTEM.md）；找不到时回退到内置精简版。"""
+    p = Path(__file__).resolve().parent / "prompts" / "APPEND_SYSTEM.md"
+    if not p.exists():
+        p = Path("/root/默认工作区/chen-code/prompts/APPEND_SYSTEM.md")
+    if p.exists():
+        try:
+            text = p.read_text(encoding="utf-8").strip()
+            if text:
+                return text + "\n"
+        except Exception:
+            pass
+    return APPEND_SYSTEM
+
+
 def sync_pi_agent(cfg):
     """生成尘 code 专用的 Pi agent 目录（与 chen 的 ~/.pi/agent 隔离）。
     在线 API 密钥不写入 models.json，使用 $CHEN_CODE_API_KEY 环境变量插值。"""
@@ -273,7 +288,7 @@ def sync_pi_agent(cfg):
     atomic_write_json(settings_path, settings)
 
     # 身份提示（APPEND_SYSTEM.md）与扩展（完整指令集 + 界面定制）
-    (agent_dir / "APPEND_SYSTEM.md").write_text(APPEND_SYSTEM, encoding="utf-8")
+    (agent_dir / "APPEND_SYSTEM.md").write_text(load_append_system(), encoding="utf-8")
     ext_dst = agent_dir / "extensions" / "chen-code.ts"
     ext_src = Path(__file__).resolve().parent / "pi-extensions" / "chen-code.ts"
     if not ext_src.exists():

@@ -38,6 +38,10 @@ if [ "$(cd "$DEST_DIR" && pwd)" != "$SRC_DIR" ]; then
     mkdir -p "$DEST_DIR/pi-extensions"
     cp -f "$SRC_DIR/pi-extensions/"*.ts "$DEST_DIR/pi-extensions/" 2>/dev/null || true
   fi
+  if [ -d "$SRC_DIR/prompts" ]; then
+    mkdir -p "$DEST_DIR/prompts"
+    cp -f "$SRC_DIR/prompts/"*.md "$DEST_DIR/prompts/" 2>/dev/null || true
+  fi
 fi
 echo "已安装 chen code 到: $DEST_DIR/chen_code.py"
 

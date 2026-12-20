@@ -63,6 +63,12 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 
 常用 Pi 命令：`/help`、`/model`、`/new`、`/resume`、`/compact`、`/thinking`；退出用 `/exit` 或 `Ctrl+C`。其余 Pi 参数直接透传，例如 `chen code --continue`、`chen code --print "写个快排"`。
 
+## 提示词与界面
+
+- 系统提示词（追加到 Pi 的系统提示）：`prompts/APPEND_SYSTEM.md`，部署时写入 `~/.config/chen-code/pi-agent/APPEND_SYSTEM.md`。包含身份、理解→计划→实现→验证→报告的工作循环、编辑约束、安全边界、工具使用、沟通风格与特殊情况。
+- 欢迎页/启动菜单由 `pi-extensions/chen-code.ts` 渲染：`✻ 尘 code` 标题、模型、工作目录、Tips 与快捷指令提示（`/new` `/resume` `/chat` `/help` `/exit` 等）。
+- 参考了 [Claude Code](https://github.com/anthropics/claude-code)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[OpenAI Codex](https://github.com/openai/codex) 的公开提示词与启动界面思路，并结合尘 code 的在线 API 与 Pi 工具集做了适配。
+
 ## 指令（与 chen 对齐，适配在线 API）
 
 | 指令 | 说明 |
