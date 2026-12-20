@@ -46,6 +46,8 @@ HELP_TEXT = """尘 code —— 终端编码助手（Pi 全屏界面，类似 che
   chen code                    启动尘 code 全屏界面（首次运行进入 API 配置向导）
   chen code --config           重新配置在线 API（Base URL / API Key / 模型）
   chen code --setup            只生成 Pi 独立配置并退出（不启动界面）
+  chen code pull [目录]        一键从魔搭拉取尘模型（同 chen pull，支持断点续传）
+  chen code download [目录]    pull 的别名
   chen code --simple [--mock]  旧版简单终端 REPL（--mock 为离线演示）
   chen code --help             显示本帮助
   chen code [Pi 参数...]       其余参数透传给 Pi，例如 --print "..." / --continue / --resume
@@ -287,16 +289,41 @@ def sync_pi_agent(cfg):
     settings.setdefault("compaction", {"enabled": True})
     atomic_write_json(settings_path, settings)
 
-    # 身份提示（APPEND_SYSTEM.md）与扩展（完整指令集 + 界面定制）
+    # 身份提示（APPEND_SYSTEM.md）
     (agent_dir / "APPEND_SYSTEM.md").write_text(load_append_system(), encoding="utf-8")
-    ext_dst = agent_dir / "extensions" / "chen-code.ts"
-    ext_src = Path(__file__).resolve().parent / "pi-extensions" / "chen-code.ts"
-    if not ext_src.exists():
-        ext_src = Path("/root/默认工作区/chen-code/pi-extensions/chen-code.ts")
-    if ext_src.exists():
-        shutil.copyfile(ext_src, ext_dst)
-    else:
-        ext_dst.write_text(EXTENSION_TS, encoding="utf-8")
+
+    # 扩展 / 技能 / 提示词模板：优先从部署目录加载，找不到时回退源码仓库
+    src_root = Path(__file__).resolve().parent
+    if not (src_root / "pi-extensions").is_dir():
+        alt = Path("/root/默认工作区/chen-code")
+        if (alt / "pi-extensions").is_dir():
+            src_root = alt
+
+    ext_src_dir = src_root / "pi-extensions"
+    copied_any_ext = False
+    if ext_src_dir.is_dir():
+        for f in sorted(ext_src_dir.glob("*.ts")):
+            shutil.copyfile(f, agent_dir / "extensions" / f.name)
+            copied_any_ext = True
+    if not copied_any_ext:
+        # 兜底：至少保留内嵌的精简扩展（仅自定义头部与 /exit）
+        (agent_dir / "extensions" / "chen-code.ts").write_text(EXTENSION_TS, encoding="utf-8")
+
+    # 技能（skills/<name>/SKILL.md）：人味写作等
+    skills_src = src_root / "pi-skills"
+    if skills_src.is_dir():
+        for sk in sorted(skills_src.iterdir()):
+            if sk.is_dir() and (sk / "SKILL.md").exists():
+                dst = agent_dir / "skills" / sk.name
+                dst.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(sk / "SKILL.md", dst / "SKILL.md")
+
+    # 提示词模板（prompts/<name>.md → /name 命令）：/humanize 等
+    prompts_src = src_root / "pi-prompts"
+    if prompts_src.is_dir():
+        (agent_dir / "prompts").mkdir(parents=True, exist_ok=True)
+        for f in sorted(prompts_src.glob("*.md")):
+            shutil.copyfile(f, agent_dir / "prompts" / f.name)
     return agent_dir
 
 
@@ -647,6 +674,17 @@ def main():
     if argv and argv[0] == "--version":
         print(f"chen code {VERSION}")
         return 0
+
+    # 快捷下载：chen code pull / download → 复用 pull-model.sh 从魔搭拉取模型
+    if argv and argv[0] in ("pull", "download"):
+        rest = argv[1:]
+        script = Path(__file__).resolve().parent / "pull-model.sh"
+        if not script.exists():
+            script = Path("/storage/emulated/0/AI模型/06_模型/尘-基座试用/pull-model.sh")
+        if not script.exists():
+            print("[chen code] 找不到 pull-model.sh，无法拉取模型。", file=sys.stderr)
+            return 1
+        return subprocess.call(["bash", str(script), *rest])
 
     # 旧版简单终端 REPL（保留为 --simple；--mock 为离线演示）
     if argv and argv[0] in ("--simple", "--mock"):

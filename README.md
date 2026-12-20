@@ -32,6 +32,8 @@ chen code --config   # 重新配置在线 API
 chen code --setup    # 只生成 Pi 独立配置并退出（不启动）
 chen code --simple   # 旧版简单终端 REPL
 chen code --mock     # 离线演示（旧版简单 REPL，无需 API）
+chen code pull       # 一键从魔搭拉取模型（同 chen pull，支持断点续传）
+chen code download   # pull 的别名
 ```
 
 > `install.sh` 自动识别普通 Linux 容器 / Termux（`PREFIX` 含 `com.termux`）。
@@ -62,6 +64,25 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 - 「在当前目录建一个 foo/hello.txt」
 
 常用 Pi 命令：`/help`、`/model`、`/new`、`/resume`、`/compact`、`/thinking`；退出用 `/exit` 或 `Ctrl+C`。其余 Pi 参数直接透传，例如 `chen code --continue`、`chen code --print "写个快排"`。
+
+## 自带插件
+
+安装 `chen code` 时会把以下插件同时装到 **chen**（`~/.pi/agent`）和 **chen code**（`~/.config/chen-code/pi-agent`）的 Pi agent 目录，两边都能直接用：
+
+### 1. 联网搜索（`pi-extensions/web-tools.ts`）
+
+注册两个模型可调用的工具（无需 API Key）：
+
+- `web_search`：用必应 RSS 搜索互联网，返回标题、链接、摘要；参数 `query`、可选 `max_results`（1-10，默认 5）。
+- `web_fetch`：抓取指定 URL 的网页正文（自动去 HTML 标签，也支持文本/JSON），返回标题与正文；参数 `url`、可选 `max_chars`（500-20000，默认 8000）。
+
+使用示例：直接问「帮我搜一下 XXX 最新消息」；模型会调用 `web_search`，需要细读某条结果时再调用 `web_fetch`。
+
+### 2. 人味写作（`pi-skills/human-writing/SKILL.md` + `pi-prompts/humanize.md`）
+
+- 技能 `human-writing`：写小说、故事、文章、文案或润色/改写时自动加载，核心是具体细节、长短句交错、情绪靠情境、去 AI 腔与套话，并附去 AI 味清单和改写流程。
+- 命令 `/humanize <文字或要求>`：提示词模板，直接对文本做“人味改写”（保持原意与事实、不编造）。
+- 在 Pi 中也可以用 `/skill:human-writing` 显式调用技能。
 
 ## 提示词与界面
 
@@ -109,8 +130,13 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 ```
 chen-code/
 ├── chen_code.py   入口（配置向导 + 生成独立 Pi agent 目录 + 启动 Pi；--simple 为旧 REPL）
-├── install.sh     部署与 chen code 快捷启动安装
-├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 自定义头部/标题
+├── install.sh     部署与 chen code 快捷启动安装（并安装自带插件到 chen / chen code）
+├── pull-model.sh  一键从魔搭拉取模型（chen pull / chen code pull 调用）
+├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
+├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
+├── pi-extensions/web-tools.ts   自带插件：联网搜索 web_search + 网页抓取 web_fetch
+├── pi-skills/human-writing/SKILL.md   自带插件：人味写作技能
+├── pi-prompts/humanize.md       自带插件：/humanize 提示词模板
 └── README.md      本说明
 
 ~/.config/chen-code/
@@ -118,6 +144,9 @@ chen-code/
 └── pi-agent/                   尘 code 专属的 Pi agent 目录（与 chen 隔离）
     ├── models.json             provider chen-code（apiKey: $CHEN_CODE_API_KEY）
     ├── settings.json           默认 provider/model、全屏 TUI、安静启动等
-    ├── APPEND_SYSTEM.md        「你是尘 code」身份提示
-    └── extensions/chen-code.ts 自定义界面头部/终端标题 + /exit 命令
+    ├── APPEND_SYSTEM.md        尘 code 系统提示词（工作准则）
+    ├── extensions/chen-code.ts 界面欢迎页/标题 + chen 同款指令集
+    ├── extensions/web-tools.ts 联网搜索/网页抓取插件
+    ├── skills/human-writing/   人味写作技能
+    └── prompts/humanize.md     /humanize 命令
 ```
