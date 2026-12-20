@@ -233,4 +233,60 @@ export default function (pi: any) {
       return { content: [{ type: "text", text }], details: {} };
     },
   });
+
+  // 手动命令入口：菜单里显示“联网搜索/网页抓取”，结果加入对话上下文。
+  // 用法：/search 关键词  或  /search 3 关键词（指定返回条数 1-10）
+  pi.registerCommand("search", {
+    description: "联网搜索：/search 关键词（结果加入对话上下文，可继续追问；/search 3 关键词 可指定条数）",
+    handler: async (args: string, ctx: any) => {
+      const raw = String(args || "").trim();
+      if (!raw) {
+        ctx.ui.notify("用法：/search 关键词（可选：/search 3 关键词，条数 1-10）", "info");
+        return;
+      }
+      let maxResults = 5;
+      let query = raw;
+      const m = /^(\d{1,2})\s+(.+)$/.exec(raw);
+      if (m) {
+        maxResults = Math.max(1, Math.min(10, parseInt(m[1], 10) || 5));
+        query = m[2].trim();
+      }
+      ctx.ui.notify(`正在联网搜索：${query} ...`, "info");
+      const result = await webSearch(query, maxResults);
+      pi.sendMessage({
+        customType: "web-search",
+        content: result,
+        display: true,
+        details: { query, maxResults },
+      });
+      ctx.ui.notify("联网搜索结果已显示在对话中；继续追问时模型可直接使用这些结果。", "info");
+    },
+  });
+
+  // 用法：/fetch https://example.com 或 /fetch https://example.com 12000
+  pi.registerCommand("fetch", {
+    description: "网页抓取：/fetch URL [最大字符数]（抓取正文并加入对话上下文）",
+    handler: async (args: string, ctx: any) => {
+      const raw = String(args || "").trim();
+      if (!raw) {
+        ctx.ui.notify("用法：/fetch https://example.com [最大字符数，500-20000]", "info");
+        return;
+      }
+      const parts = raw.split(/\s+/);
+      const url = parts[0];
+      let maxChars = 8000;
+      if (parts[1] && /^\d+$/.test(parts[1])) {
+        maxChars = Math.max(500, Math.min(20000, parseInt(parts[1], 10)));
+      }
+      ctx.ui.notify(`正在抓取：${url} ...`, "info");
+      const result = await webFetch(url, maxChars);
+      pi.sendMessage({
+        customType: "web-fetch",
+        content: result,
+        display: true,
+        details: { url, maxChars },
+      });
+      ctx.ui.notify("网页正文已显示在对话中；继续追问时模型可直接使用这些内容。", "info");
+    },
+  });
 }

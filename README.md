@@ -98,12 +98,14 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 
 ### 1. 联网搜索（`pi-extensions/web-tools.ts`）
 
-注册两个模型可调用的工具（无需 API Key）：
+注册两个模型可调用的工具（无需 API Key），同时提供对话界面里可直接输入的斜杠命令：
 
 - `web_search`：用必应 RSS 搜索互联网，返回标题、链接、摘要；参数 `query`、可选 `max_results`（1-10，默认 5）。
 - `web_fetch`：抓取指定 URL 的网页正文（自动去 HTML 标签，也支持文本/JSON），返回标题与正文；参数 `url`、可选 `max_chars`（500-20000，默认 8000）。
+- **命令 `/search <关键词>`**：直接联网搜索，结果显示在对话中并加入上下文，之后可以继续追问；`/search 3 关键词` 可指定返回条数（1-10）。
+- **命令 `/fetch <URL> [最大字符数]`**：抓取指定网页正文并加入对话上下文。
 
-使用示例：直接问「帮我搜一下 XXX 最新消息」；模型会调用 `web_search`，需要细读某条结果时再调用 `web_fetch`。
+使用示例：输入 `/search 今天的科技新闻` 查看搜索结果；或直接问「帮我搜一下 XXX 最新消息」让模型自动调用 `web_search`，需要细读某条结果时再用 `web_fetch`。
 
 ### 2. 人味写作（`pi-skills/human-writing/SKILL.md` + `pi-prompts/humanize.md`）
 
@@ -201,7 +203,7 @@ chen-code/
 ├── start-llava.sh  本地 LLaVA 视觉服务启动脚本（供 vision_describe 使用）
 ├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
 ├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
-├── pi-extensions/web-tools.ts   自带插件：联网搜索 web_search + 网页抓取 web_fetch
+├── pi-extensions/web-tools.ts   自带插件：/search、/fetch 命令 + web_search/web_fetch 工具
 ├── pi-extensions/vision-tools.ts 自带插件：vision_describe 视觉描述 + /vision 配置
 ├── pi-skills/human-writing/SKILL.md   自带插件：人味写作技能
 ├── pi-prompts/humanize.md       自带插件：/humanize 提示词模板
