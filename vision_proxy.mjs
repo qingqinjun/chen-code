@@ -7,7 +7,7 @@
 //     或本地 LLaVA 服务）得到图片描述，替换图片为文本后，再转发给主模型“尘”
 // 用法（通常由 start.sh 启动，无需手动执行）：
 //   node vision_proxy.mjs --listen-host 127.0.0.1 --listen-port 8080 \
-//     --upstream http://127.0.0.1:18080 [--tls-key cert.key --tls-cert cert.pem]
+//     --upstream http://127.0.0.1:18090 [--tls-key cert.key --tls-cert cert.pem]
 import http from "node:http";
 import https from "node:https";
 import fs from "node:fs";
@@ -21,7 +21,7 @@ function argVal(name, fallback = "") {
 }
 const LISTEN_HOST = argVal("listen-host", process.env.VISION_PROXY_HOST || "127.0.0.1");
 const LISTEN_PORT = Number(argVal("listen-port", process.env.VISION_PROXY_PORT || "8080"));
-const UPSTREAM = argVal("upstream", process.env.CHEN_UPSTREAM_URL || "http://127.0.0.1:18080").replace(/\/+$/, "");
+const UPSTREAM = argVal("upstream", process.env.CHEN_UPSTREAM_URL || "http://127.0.0.1:18090").replace(/\/+$/, "");
 const TLS_KEY = argVal("tls-key", process.env.VISION_PROXY_TLS_KEY || "");
 const TLS_CERT = argVal("tls-cert", process.env.VISION_PROXY_TLS_CERT || "");
 const VISION_CONFIG_PATH = process.env.CHEN_VISION_CONFIG || path.join(os.homedir(), ".config", "chen", "vision.json");
