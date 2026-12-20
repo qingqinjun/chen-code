@@ -46,6 +46,10 @@ if [ "$(cd "$DEST_DIR" && pwd)" != "$SRC_DIR" ]; then
     cp -f "$SRC_DIR/start-llava.sh" "$DEST_DIR/start-llava.sh"
     chmod +x "$DEST_DIR/start-llava.sh"
   fi
+  if [ -f "$SRC_DIR/vision_proxy.mjs" ]; then
+    cp -f "$SRC_DIR/vision_proxy.mjs" "$DEST_DIR/vision_proxy.mjs"
+    chmod +x "$DEST_DIR/vision_proxy.mjs"
+  fi
   if [ -d "$SRC_DIR/pi-extensions" ]; then
     mkdir -p "$DEST_DIR/pi-extensions"
     cp -f "$SRC_DIR/pi-extensions/"*.ts "$DEST_DIR/pi-extensions/" 2>/dev/null || true

@@ -103,6 +103,25 @@ bash start-llava.sh /path/to/llava.gguf /path/to/mmproj.gguf 8081
 - 「用 `vision_describe` 看看 `screenshots/error.png` 里报了什么错」
 - 「用 `vision_describe` 看一下这张 UI 截图，`prompt` 填：布局有什么问题」
 
+## Cherry Studio 等客户端直接识图（视觉桥接代理）
+
+GGUF 权重本身是纯文本模型，不能把插件“写进权重”。这里的做法是把视觉桥接做进 **chen 的对外服务**：`start.sh` 启动时让 `llama-server` 监听内部端口 `18080`，对外仍由 [vision_proxy.mjs](vision_proxy.mjs) 占用原来的 `8080`（同一路径前缀与 HTTPS 证书，`chen --url` / Cherry 里的 Base URL 不变）。
+
+代理行为：
+- **无图请求**：原样（含流式）转发给主模型，不调用视觉后端，等同于默认关闭；
+- **带图请求**（OpenAI `image_url`，如 Cherry 发来的图片）：调用 `/vision` 配置的视觉后端得到图片内容描述（含用户问题），把图片替换为文本描述后交给「尘」，所以 Cherry 里就像模型直接看图一样；
+- 视觉后端未配置时，带图请求返回 502 和明确提示，纯文本对话不受影响；
+- 同一张图片 + 同一提示会在当前代理进程内缓存描述，多轮对话历史里的旧图片不会反复调用视觉模型。
+- 设置 `CHEN_VISION_PROXY=0` 可关闭代理（恢复 llama-server 直接监听 8080）。
+
+使用步骤：
+1. 先在 `chen` 或 `chen code` 中运行 `/vision` 配置在线视觉 API（OpenAI 兼容，需支持图片输入）；或者用 `start-llava.sh` 启动本地 LLaVA 并设置为本地 LLaVA（见上一节）。
+2. 正常启动 `chen`（或 `bash start.sh`）。启动日志里会看到“视觉桥接：已启用”。`chen --url` 输出的 OpenAI Base URL 不变，Cherry 无需改地址。
+3. 在 Cherry Studio 的模型设置里给「尘」勾选「视觉 / 图片输入」能力（Cherry 需要知道这个模型可接收图片，否则可能隐藏图片上传按钮）。之后直接发图片即可。
+4. 停止服务继续用 `stop.sh`（会同时停止视觉桥接代理和 llama-server）。
+
+> 注意：若使用在线视觉 API，图片会发给该视觉服务；隐私图片请改用本地 LLaVA。`start.sh` 与 `stop.sh` 的代理接入改动位于部署目录（`/storage/emulated/0/AI模型/06_模型/尘-基座试用/`），原文件已备份为 `*.bak-vision-proxy`。
+
 ## 提示词与界面
 
 - 系统提示词（追加到 Pi 的系统提示）：`prompts/APPEND_SYSTEM.md`，部署时写入 `~/.config/chen-code/pi-agent/APPEND_SYSTEM.md`。包含身份、理解→计划→实现→验证→报告的工作循环、编辑约束、安全边界、工具使用、沟通风格与特殊情况。

@@ -47,6 +47,7 @@ FILES=(
   "README.md|模型卡.md|1461"
   "pi-extensions/web-tools.ts|pi-extensions/web-tools.ts|0"
   "pi-extensions/vision-tools.ts|pi-extensions/vision-tools.ts|0"
+  "vision_proxy.mjs|vision_proxy.mjs|0"
   "start-llava.sh|start-llava.sh|0"
   "pi-skills/human-writing/SKILL.md|pi-skills/human-writing/SKILL.md|0"
   "pi-prompts/humanize.md|pi-prompts/humanize.md|0"
