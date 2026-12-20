@@ -84,6 +84,25 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 - 命令 `/humanize <文字或要求>`：提示词模板，直接对文本做“人味改写”（保持原意与事实、不编造）。
 - 在 Pi 中也可以用 `/skill:human-writing` 显式调用技能。
 
+### 3. 视觉描述（`pi-extensions/vision-tools.ts` + `start-llava.sh`）
+
+注册工具 `vision_describe` 和配置命令 `/vision`，让模型查看图片并描述/回答问题。两种后端共用 OpenAI 兼容 `/chat/completions`，配置同时供 chen 与 chen code 使用（默认存 `~/.config/chen/vision.json`，600 权限，可用环境变量 `VISION_BASE_URL` / `VISION_MODEL` / `VISION_API_KEY` 覆盖）：
+
+- **在线视觉 API（推荐，省资源）**：在 chen / chen code 里运行 `/vision` → 选择“设置在线视觉 API（OpenAI 兼容）”，填入 Base URL、支持图片输入的模型名和 API Key（隐藏输入）。例如兼容 OpenAI 的视觉模型。
+- **本地 LLaVA（不需要视觉 API Key）**：准备配套的 LLaVA GGUF 主模型与 `mmproj` 投影文件（本项目不附带，需自行下载），然后：
+
+```bash
+bash start-llava.sh /path/to/llava.gguf /path/to/mmproj.gguf 8081
+# 然后在 chen / chen code 里运行 /vision → 选择“设置本地 LLaVA”
+# URL 填 http://127.0.0.1:8081/v1，模型名填 llava（与脚本 --alias 对应）
+```
+
+`start-llava.sh` 会调用本机支持 `--mmproj` 的 llama-server（默认 `/root/.cache/chen-llama/llama-server`，也可用 `LLAMA_SERVER` 指定），日志和 PID 分别在 `/tmp/llava-server.log`、`/tmp/llava-server.pid`。本地 LLaVA 在手机上会额外占内存/算力，建议空闲时用或优先选在线视觉 API。
+
+使用示例：
+- 「用 `vision_describe` 看看 `screenshots/error.png` 里报了什么错」
+- 「用 `vision_describe` 看一下这张 UI 截图，`prompt` 填：布局有什么问题」
+
 ## 提示词与界面
 
 - 系统提示词（追加到 Pi 的系统提示）：`prompts/APPEND_SYSTEM.md`，部署时写入 `~/.config/chen-code/pi-agent/APPEND_SYSTEM.md`。包含身份、理解→计划→实现→验证→报告的工作循环、编辑约束、安全边界、工具使用、沟通风格与特殊情况。
@@ -133,9 +152,11 @@ chen-code/
 ├── install.sh     部署与 chen code 快捷启动安装（并安装自带插件到 chen / chen code）
 ├── pull-model.sh  一键从魔搭拉取模型并安装插件（chen pull / chen code pull 调用）
 ├── install-plugins.sh  把自带插件安装到 chen 与 chen code 的 Pi agent 目录
+├── start-llava.sh  本地 LLaVA 视觉服务启动脚本（供 vision_describe 使用）
 ├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
 ├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
 ├── pi-extensions/web-tools.ts   自带插件：联网搜索 web_search + 网页抓取 web_fetch
+├── pi-extensions/vision-tools.ts 自带插件：vision_describe 视觉描述 + /vision 配置
 ├── pi-skills/human-writing/SKILL.md   自带插件：人味写作技能
 ├── pi-prompts/humanize.md       自带插件：/humanize 提示词模板
 └── README.md      本说明
@@ -148,6 +169,7 @@ chen-code/
     ├── APPEND_SYSTEM.md        尘 code 系统提示词（工作准则）
     ├── extensions/chen-code.ts 界面欢迎页/标题 + chen 同款指令集
     ├── extensions/web-tools.ts 联网搜索/网页抓取插件
+    ├── extensions/vision-tools.ts 视觉描述 vision_describe + /vision
     ├── skills/human-writing/   人味写作技能
     └── prompts/humanize.md     /humanize 命令
 ```

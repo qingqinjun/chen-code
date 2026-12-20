@@ -59,5 +59,5 @@ copy_plugins_to "$CHEN_AGENT_DIR" 0
 copy_plugins_to "$CC_AGENT_DIR" "$WITH_CC_EXT"
 
 echo "已安装自带插件:"
-echo "  chen      -> $CHEN_AGENT_DIR  (联网搜索 web_search/web_fetch，人味写作 human-writing，/humanize)"
-echo "  chen code -> $CC_AGENT_DIR  (联网搜索 web_search/web_fetch，人味写作 human-writing，/humanize)"
+echo "  chen      -> $CHEN_AGENT_DIR  (联网搜索 web_search/web_fetch，人味写作 human-writing，/humanize，视觉描述 vision_describe，/vision)"
+echo "  chen code -> $CC_AGENT_DIR  (联网搜索 web_search/web_fetch，人味写作 human-writing，/humanize，视觉描述 vision_describe，/vision)"
