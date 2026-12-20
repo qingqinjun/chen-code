@@ -2,7 +2,7 @@
 # 一键拉取「尘」模型（ModelScope: qingqinjun/chen-spark26-4b-q4-km）
 #
 # 用法：
-#   chen pull                # 下载到 尘-基座试用 目录（脚本所在目录）
+#   chen pull                # 下载到 /storage/emulated/0/AI模型（AI模型文件夹）
 #   chen pull /目标目录      # 或指定目录
 #   bash pull-model.sh [目录]
 #
@@ -13,7 +13,7 @@ set -euo pipefail
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   echo "用法: chen pull [目标目录]"
   echo "  从 ModelScope 拉取尘模型（qingqinjun/chen-spark26-4b-q4-km）"
-  echo "  默认目录: 尘-基座试用（在模型目录内运行则用脚本所在目录）或 \$CHEN_MODEL_DIR"
+  echo "  默认目录: /storage/emulated/0/AI模型（AI模型文件夹）或 \$CHEN_MODEL_DIR"
   echo "  已存在且大小正确的文件会跳过；中断后重跑会断点续传。"
   exit 0
 fi
@@ -23,16 +23,13 @@ REVISION="${CHEN_MODEL_REVISION:-master}"
 BASE="https://modelscope.cn/api/v1/models/${REPO}/repo"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_DEST="/storage/emulated/0/AI模型/06_模型/尘-基座试用"
+DEFAULT_DEST="/storage/emulated/0/AI模型"
 if [ -n "${1:-}" ]; then
   DEST_DIR="$1"
 elif [ -n "${CHEN_MODEL_DIR:-}" ]; then
   DEST_DIR="$CHEN_MODEL_DIR"
-elif [ -f "$SCRIPT_DIR/start.sh" ] || [ "$(basename "$SCRIPT_DIR")" = "尘-基座试用" ]; then
-  # 在模型部署目录里运行：直接下载到脚本所在目录
-  DEST_DIR="$SCRIPT_DIR"
-elif [ -d "$DEFAULT_DEST" ] || [ -d "/storage/emulated/0/AI模型/06_模型" ]; then
-  # 在克隆的 GitHub 仓库里运行：默认放到尘的模型目录
+elif mkdir -p "$DEFAULT_DEST" 2>/dev/null && [ -w "$DEFAULT_DEST" ]; then
+  # 默认统一放到 AI模型 文件夹（模型与模板直接位于根目录）
   DEST_DIR="$DEFAULT_DEST"
 else
   DEST_DIR="$SCRIPT_DIR"
@@ -48,11 +45,11 @@ file_size() { stat -c %s "$1" 2>/dev/null || wc -c < "$1" | tr -d ' '; }
 
 # 源文件名|保存文件名|字节数
 FILES=(
-  "尘-基座-Q4_K_M.gguf|尘-基座-Q4_K_M.gguf|2600230752"
+  "尘-v2-EQ轻代码写作-Q4_K_M.gguf|尘-v2-EQ轻代码写作-Q4_K_M.gguf|2600231200"
   "chat_template.jinja|chat_template.jinja|5717"
-  "使用说明.md|使用说明.md|5434"
+  "使用说明.md|使用说明.md|5144"
   "LICENSE|LICENSE|11358"
-  "README.md|模型卡.md|1461"
+  "README.md|模型卡.md|3290"
   "pi-extensions/web-tools.ts|pi-extensions/web-tools.ts|0"
   "pi-extensions/vision-tools.ts|pi-extensions/vision-tools.ts|0"
   "vision_proxy.mjs|vision_proxy.mjs|0"
@@ -120,5 +117,5 @@ else
 fi
 
 echo "== 拉取完成 =="
-echo "   模型: $DEST_DIR/尘-基座-Q4_K_M.gguf"
-echo "   启动: chen（或 bash $DEST_DIR/start.sh）"
+echo "   模型: $DEST_DIR/尘-v2-EQ轻代码写作-Q4_K_M.gguf"
+echo "   启动: chen"
