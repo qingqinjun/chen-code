@@ -32,7 +32,7 @@ chen code --config   # 重新配置在线 API
 chen code --setup    # 只生成 Pi 独立配置并退出（不启动）
 chen code --simple   # 旧版简单终端 REPL
 chen code --mock     # 离线演示（旧版简单 REPL，无需 API）
-chen code pull       # 一键从魔搭拉取模型（同 chen pull，支持断点续传）
+chen code pull       # 一键从魔搭拉取模型并自动安装自带插件（同 chen pull，支持断点续传）
 chen code download   # pull 的别名
 ```
 
@@ -67,7 +67,7 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 
 ## 自带插件
 
-安装 `chen code` 时会把以下插件同时装到 **chen**（`~/.pi/agent`）和 **chen code**（`~/.config/chen-code/pi-agent`）的 Pi agent 目录，两边都能直接用：
+安装 `chen code` 时会把以下插件同时装到 **chen**（`~/.pi/agent`）和 **chen code**（`~/.config/chen-code/pi-agent`）的 Pi agent 目录，两边都能直接用；运行 `chen pull` / `chen code pull` 快捷下载时也会自动下载并安装这些插件。
 
 ### 1. 联网搜索（`pi-extensions/web-tools.ts`）
 
@@ -131,7 +131,8 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 chen-code/
 ├── chen_code.py   入口（配置向导 + 生成独立 Pi agent 目录 + 启动 Pi；--simple 为旧 REPL）
 ├── install.sh     部署与 chen code 快捷启动安装（并安装自带插件到 chen / chen code）
-├── pull-model.sh  一键从魔搭拉取模型（chen pull / chen code pull 调用）
+├── pull-model.sh  一键从魔搭拉取模型并安装插件（chen pull / chen code pull 调用）
+├── install-plugins.sh  把自带插件安装到 chen 与 chen code 的 Pi agent 目录
 ├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
 ├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
 ├── pi-extensions/web-tools.ts   自带插件：联网搜索 web_search + 网页抓取 web_fetch

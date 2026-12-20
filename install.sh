@@ -34,6 +34,14 @@ if [ "$(cd "$DEST_DIR" && pwd)" != "$SRC_DIR" ]; then
   chmod +x "$DEST_DIR/chen_code.py"
   [ -f "$SRC_DIR/README.md" ] && cp -f "$SRC_DIR/README.md" "$DEST_DIR/README.md"
   [ -f "$SRC_DIR/install.sh" ] && cp -f "$SRC_DIR/install.sh" "$DEST_DIR/install.sh"
+  if [ -f "$SRC_DIR/pull-model.sh" ]; then
+    cp -f "$SRC_DIR/pull-model.sh" "$DEST_DIR/pull-model.sh"
+    chmod +x "$DEST_DIR/pull-model.sh"
+  fi
+  if [ -f "$SRC_DIR/install-plugins.sh" ]; then
+    cp -f "$SRC_DIR/install-plugins.sh" "$DEST_DIR/install-plugins.sh"
+    chmod +x "$DEST_DIR/install-plugins.sh"
+  fi
   if [ -d "$SRC_DIR/pi-extensions" ]; then
     mkdir -p "$DEST_DIR/pi-extensions"
     cp -f "$SRC_DIR/pi-extensions/"*.ts "$DEST_DIR/pi-extensions/" 2>/dev/null || true
@@ -54,42 +62,11 @@ fi
 echo "已安装 chen code 到: $DEST_DIR/chen_code.py"
 
 # 1.5) 安装自带插件到 chen 与 chen code 的 Pi agent 目录
-install_plugins_to_agent() {
-  local agent_dir="$1"
-  mkdir -p "$agent_dir/extensions" "$agent_dir/skills" "$agent_dir/prompts"
-  local f base sk
-  if [ -d "$DEST_DIR/pi-extensions" ]; then
-    for f in "$DEST_DIR"/pi-extensions/*.ts; do
-      [ -f "$f" ] || continue
-      base="$(basename "$f")"
-      [ "$base" = "chen-code.ts" ] && continue
-      cp -f "$f" "$agent_dir/extensions/$base"
-    done
-  fi
-  if [ -d "$DEST_DIR/pi-skills" ]; then
-    for sk in "$DEST_DIR"/pi-skills/*/; do
-      [ -f "$sk/SKILL.md" ] || continue
-      mkdir -p "$agent_dir/skills/$(basename "$sk")"
-      cp -f "$sk/SKILL.md" "$agent_dir/skills/$(basename "$sk")/SKILL.md"
-    done
-  fi
-  if [ -d "$DEST_DIR/pi-prompts" ]; then
-    for f in "$DEST_DIR"/pi-prompts/*.md; do
-      [ -f "$f" ] || continue
-      cp -f "$f" "$agent_dir/prompts/$(basename "$f")"
-    done
-  fi
-}
-CHEN_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
-install_plugins_to_agent "$CHEN_AGENT_DIR"
-CC_AGENT_DIR="${CHEN_CODE_CONFIG_DIR:-$HOME/.config/chen-code}/pi-agent"
-install_plugins_to_agent "$CC_AGENT_DIR"
-# chen code 自己的界面扩展也一并放好（完整同步在 chen code 启动时还会再做）
-if [ -f "$DEST_DIR/pi-extensions/chen-code.ts" ]; then
-  mkdir -p "$CC_AGENT_DIR/extensions"
-  cp -f "$DEST_DIR/pi-extensions/chen-code.ts" "$CC_AGENT_DIR/extensions/chen-code.ts"
+if [ -f "$DEST_DIR/install-plugins.sh" ]; then
+  CHEN_PLUGIN_SRC="$DEST_DIR" bash "$DEST_DIR/install-plugins.sh" --with-chen-code
+else
+  echo "提示: 未找到 install-plugins.sh，跳过插件安装"
 fi
-echo "已为 chen 和 chen code 安装自带插件: 联网搜索(web_search/web_fetch)、人味写作(human-writing / /humanize)"
 
 # 2) 选择 Python（优先系统 python3；Termux 下是 $PREFIX/bin/python3）
 if [ -n "${CHEN_CODE_PYTHON:-}" ]; then
