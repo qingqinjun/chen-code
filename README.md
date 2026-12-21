@@ -162,6 +162,23 @@ GGUF 权重本身是纯文本模型，不能把插件“写进权重”。这里
 
 > 注意：若使用在线视觉 API，图片会发给该视觉服务；隐私图片请改用本地 LLaVA。`start.sh` 与 `stop.sh` 的代理接入改动位于部署目录（`/storage/emulated/0/AI模型/06_模型/尘-基座试用/`），原文件已备份为 `*.bak-vision-proxy`。
 
+## 加密对话与自动归档
+
+- 退出或切换对话（`/exit`、`/chen-new`、内置 `/new`、`/resume`、Ctrl+C）时，当前对话自动保存到 `/storage/emulated/0/AI工作区/会话/YYYYMMDD_<标题>.zip`，并清理共享目录里的明文会话文件。
+- 首次退出若尚未设置加密，会提示设置盐与密码；也可以随时用 `/chat setting` 设置。配置只保存盐和派生密钥（`~/.config/chen/chat/salt.txt`、`archive_key.txt`，600 权限），不保存明文密码。修改盐或密码时会自动重新加密现有 zip。
+- **真正的 ZIP 加密**：标准 ZipCrypto 压缩包；ZIP 密码 = `PBKDF2-HMAC-SHA256(密码, 盐, 200000, 32 字节)` 的 64 位十六进制字符串，不是原始密码。所以手动解压时原密码打不开，必须先计算哈希：
+  ```bash
+  python3 -c "import hashlib; print(hashlib.pbkdf2_hmac('sha256', b'你的密码', b'你的盐', 200000, 32).hex())"
+  ```
+  把输出作为 ZIP 密码；盐也可查看 `~/.config/chen/chat/salt.txt`。解开后内容是 `meta.json` 和 `messages.jsonl`。
+- 初始标题从前 10 条用户消息中最早有实质内容的一句提炼（最多 10 字）；同名自动加序号，也可用 `/name chat` 改名。
+- 命令：
+  - `/chat setting`：设置/修改盐与密码（隐藏输入）
+  - `/chat`：列对话（回车后输入密码）
+  - `/chat <名字>`：解密并读取/导入对话到当前会话
+  - `/kill chat <名字>`：回车后输入密码，再二次确认删除
+  - `/name chat <旧名字> <新名字>`：回车后输入密码，无需二次确认，修改对话名
+
 ## 提示词与界面
 
 - 系统提示词（追加到 Pi 的系统提示）：`prompts/APPEND_SYSTEM.md`，部署时写入 `~/.config/chen-code/pi-agent/APPEND_SYSTEM.md`。包含身份、理解→计划→实现→验证→报告的工作循环、编辑约束、安全边界、工具使用、沟通风格与特殊情况。
@@ -178,7 +195,11 @@ GGUF 权重本身是纯文本模型，不能把插件“写进权重”。这里
 | `/URL [setting]` | 查看当前在线 API Base URL；`/URL setting` 设置新的 Base URL |
 | `/url` | `/URL` 的别名 |
 | `/kill key <名称>` | 清除已保存的在线 API Key |
-| `/chat ...` | 加密对话管理（与 chen 相同：列对话 / 改名 / 删除 / 恢复） |
+| `/kill chat <对话名称>` | 删除加密对话（回车后输入密码，再二次确认） |
+| `/chat setting` | 设置/修改加密对话的盐与密码（隐藏输入） |
+| `/chat` | 列出加密对话（回车后输入密码） |
+| `/chat <名字>` | 解密并读取/导入某个对话 |
+| `/name chat <旧名> <新名>` | 重命名加密对话（回车后输入密码，无需二次确认） |
 | `/ctx [N]` | 查看或修改在线模型的上下文窗口 `contextWindow`（默认 128000） |
 | `/t [N]` | 线程数设置（在线 API 不适用，仅 chen 本地 llama-server 使用） |
 | `/models` | 列出当前在线模型与已添加的云端模型 |
@@ -214,6 +235,7 @@ chen-code/
 ├── start-llava.sh  本地 LLaVA 视觉服务启动脚本（供 vision_describe 使用）
 ├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
 ├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
+├── pi-extensions/chen-chat.ts   共用模块：加密对话自动归档、ZIP 加解密、/chat /kill /name 逻辑
 ├── pi-extensions/web-tools.ts   自带插件：/search、/fetch 命令 + web_search/web_fetch 工具
 ├── pi-extensions/yixue-tools.ts 自带插件：/random、/divine 命令 + random_number/yixue_cast 工具（真随机与玄学取象）
 ├── pi-extensions/vision-tools.ts 自带插件：vision_describe 视觉描述 + /vision 配置
