@@ -11,7 +11,7 @@
 ```bash
 git clone --depth 1 https://github.com/qingqinjun/chen-code.git
 cd chen-code
-bash install.sh          # 安装 chen code + 把联网搜索/人味写作/视觉插件装到 chen 与 chen code
+bash install.sh          # 安装 chen code + 把联网搜索/玄学随机/人味写作/视觉插件装到 chen 与 chen code
 bash pull-model.sh       # 一键下载模型、对话模板、使用说明并更新插件（断点续传，默认到 AI模型 文件夹）
 chen code                # 启动尘 code（首次按提示配置在线 API）；或输入 chen 启动本地尘
 ```
@@ -107,13 +107,24 @@ CHEN_CODE_BASE_URL=https://opencode.ai/inference/go/v1 CHEN_CODE_MODEL=deepseek-
 
 使用示例：输入 `/search 今天的科技新闻` 查看搜索结果；或直接问「帮我搜一下 XXX 最新消息」让模型自动调用 `web_search`，需要细读某条结果时再用 `web_fetch`。
 
-### 2. 人味写作（`pi-skills/human-writing/SKILL.md` + `pi-prompts/humanize.md`）
+### 2. 玄学随机取象（`pi-extensions/yixue-tools.ts`）
+
+用真随机打破“模型总是按套路选数/写角色”的毛病；核心是把随机数、抽法和卦象交给脚本，模型只负责按结果做创作取象。
+
+- 工具 `random_number` + 命令 `/random [min] [max]`：密码学安全的真随机整数，默认 1–100（`/random 100` 等价 1–100）。用户要求随机报数、抽签、在选项里随机选一个时，模型调用工具，不自己猜数。
+- 工具 `yixue_cast` + 命令 `/divine [问题]`：
+  - **第一层**：脚本用真随机抽取方法，六选一：六爻、梅花易数、六壬、奇门遁甲、四柱八字、紫微斗数；只有用户明确指定方法时才由模型传 `method`。
+  - **第二层**：六爻（三枚硬币六次）、梅花易数（随机取数）、六壬（随机取象）由脚本起卦/起课；奇门遁甲、四柱八字、紫微斗数属于时间起局，脚本给出准确时间（Asia/Shanghai），由模型根据该时间自行排盘起局。
+- 在写作卡住、主角/反派行动套路化、需要新的意象扰动时使用；卦象只作创作取象，不作确定性预测。模型会结合既有设定给出 2–3 个具体、可执行、不套路的走向。
+- 示例：`/random 1 100`、`/divine 主角雨夜发现了旧账本，下一步怎么走？`；或直接说“随机报个数/我没思路了，起一卦帮我”。
+
+### 3. 人味写作（`pi-skills/human-writing/SKILL.md` + `pi-prompts/humanize.md`）
 
 - 技能 `human-writing`：写小说、故事、文章、文案或润色/改写时自动加载，核心是具体细节、长短句交错、情绪靠情境、去 AI 腔与套话，并附去 AI 味清单和改写流程。
 - 命令 `/humanize <文字或要求>`：提示词模板，直接对文本做“人味改写”（保持原意与事实、不编造）。
 - 在 Pi 中也可以用 `/skill:human-writing` 显式调用技能。
 
-### 3. 视觉描述（`pi-extensions/vision-tools.ts` + `start-llava.sh`）
+### 4. 视觉描述（`pi-extensions/vision-tools.ts` + `start-llava.sh`）
 
 注册工具 `vision_describe` 和配置命令 `/vision`，让模型查看图片并描述/回答问题。两种后端共用 OpenAI 兼容 `/chat/completions`，配置同时供 chen 与 chen code 使用（默认存 `~/.config/chen/vision.json`，600 权限，可用环境变量 `VISION_BASE_URL` / `VISION_MODEL` / `VISION_API_KEY` 覆盖）：
 
@@ -204,6 +215,7 @@ chen-code/
 ├── prompts/APPEND_SYSTEM.md     尘 code 系统提示词
 ├── pi-extensions/chen-code.ts   Pi 扩展：chen 同款指令集 + 欢迎页 + 自定义标题
 ├── pi-extensions/web-tools.ts   自带插件：/search、/fetch 命令 + web_search/web_fetch 工具
+├── pi-extensions/yixue-tools.ts 自带插件：/random、/divine 命令 + random_number/yixue_cast 工具（真随机与玄学取象）
 ├── pi-extensions/vision-tools.ts 自带插件：vision_describe 视觉描述 + /vision 配置
 ├── pi-skills/human-writing/SKILL.md   自带插件：人味写作技能
 ├── pi-prompts/humanize.md       自带插件：/humanize 提示词模板

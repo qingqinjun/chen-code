@@ -11,7 +11,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   echo "用法: bash install-plugins.sh [--with-chen-code]"
-  echo "  将自带插件（联网搜索 /search /fetch + web_search/web_fetch、人味写作 human-writing、/humanize）"
+  echo "  将自带插件（联网搜索 /search /fetch + web_search/web_fetch、玄学随机 /random /divine + random_number/yixue_cast、人味写作 human-writing、/humanize）"
   echo "  安装到 chen 与 chen code 的 Pi agent 目录。"
   exit 0
 fi
@@ -59,5 +59,5 @@ copy_plugins_to "$CHEN_AGENT_DIR" 0
 copy_plugins_to "$CC_AGENT_DIR" "$WITH_CC_EXT"
 
 echo "已安装自带插件:"
-echo "  chen      -> $CHEN_AGENT_DIR  (联网搜索 /search /fetch + web_search/web_fetch，人味写作 human-writing，/humanize，视觉描述 vision_describe，/vision)"
-echo "  chen code -> $CC_AGENT_DIR  (联网搜索 /search /fetch + web_search/web_fetch，人味写作 human-writing，/humanize，视觉描述 vision_describe，/vision)"
+echo "  chen      -> $CHEN_AGENT_DIR  (联网搜索 /search /fetch，玄学随机 /random /divine，人味写作 human-writing /humanize，视觉描述 vision_describe /vision)"
+echo "  chen code -> $CC_AGENT_DIR  (联网搜索 /search /fetch，玄学随机 /random /divine，人味写作 human-writing /humanize，视觉描述 vision_describe /vision)"
