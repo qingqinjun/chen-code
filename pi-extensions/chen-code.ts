@@ -11,7 +11,7 @@
 //   /ctx [N]           查看或修改在线模型的上下文窗口 contextWindow
 //   /t [N]             线程数（在线 API 不适用；仅 chen 本地 llama-server 使用）
 //   /models            列出当前在线模型与已添加的云端模型
-//   /add-model         添加一个 OpenAI 兼容云端模型（URL、模型名、API Key 不回显）
+//   /add-model         添加一个 OpenAI 兼容云端模型（URL、模型名可输入 all 获取全部、API Key 不回显）
 //   /del-model <名>    删除一个云端模型
 //   /chen-model        切换当前在线模型或已添加的云端模型（/model 内置为选择器）
 //
@@ -368,6 +368,57 @@ function ccApplyLive(pi: any, ctx: any, cfg: any): void {
   try { ctx.modelRegistry?.registerProvider?.("chen-code", provider); } catch {}
 }
 
+// 获取 OpenAI 兼容 API 的模型列表（用于 /add-model 的 all）
+function apiModelListEndpoints(baseUrl: string): string[] {
+  let b = String(baseUrl || "").trim().replace(/\/+$/, "");
+  const suffix = "/chat/completions";
+  if (b.endsWith(suffix)) b = b.slice(0, -suffix.length);
+  if (b.endsWith("/models")) return [b];
+  const out = [b + "/models"];
+  if (!b.endsWith("/v1")) out.push(b + "/v1/models");
+  return Array.from(new Set(out));
+}
+async function fetchApiModelIds(baseUrl: string, apiKey: string, timeoutMs = 15000): Promise<{ ids: string[]; error: string }> {
+  const doFetch = (globalThis as any).fetch;
+  if (typeof doFetch !== "function") return { ids: [], error: "当前环境不支持网络请求" };
+  let lastErr = "";
+  for (const endpoint of apiModelListEndpoints(baseUrl)) {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (apiKey) headers.Authorization = "Bearer " + apiKey;
+    const AC = (globalThis as any).AbortController;
+    const ctrl = typeof AC === "function" ? new AC() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, timeoutMs) : null;
+    try {
+      const res = await doFetch(endpoint, { method: "GET", headers, signal: ctrl ? ctrl.signal : undefined });
+      const text = await res.text();
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status} ${String(text || "").slice(0, 120)}`.trim();
+        continue;
+      }
+      let payload: any;
+      try { payload = JSON.parse(text); } catch { lastErr = "返回不是 JSON"; continue; }
+      const arr = Array.isArray(payload)
+        ? payload
+        : (Array.isArray(payload?.data) ? payload.data
+          : (Array.isArray(payload?.models) ? payload.models
+            : (Array.isArray(payload?.result) ? payload.result : [])));
+      const ids: string[] = [];
+      for (const it of arr) {
+        const v = typeof it === "string" ? it : (it?.id || it?.name || it?.model || it?.model_name);
+        const s = typeof v === "string" ? v.trim() : "";
+        if (s && !ids.includes(s)) ids.push(s);
+      }
+      if (ids.length) return { ids, error: "" };
+      lastErr = "返回中没有模型列表";
+    } catch (e: any) {
+      lastErr = e?.name === "AbortError" ? "请求超时" : (e?.message || String(e));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return { ids: [], error: lastErr };
+}
+
 export default function (pi: any) {
   registerChatManager(pi, { provider: "chen-code", model: "尘 code" });
   // 启动时注册已保存的云端模型；界面头部/标题定制
@@ -577,35 +628,61 @@ export default function (pi: any) {
   });
 
   pi.registerCommand("add-model", {
-    description: "添加一个 OpenAI 兼容的云端模型（接口地址、模型名、API Key；Key 不回显）",
+    description: "添加一个 OpenAI 兼容的云端模型（接口地址、模型名可输入 all 自动获取该 URL 的全部模型、API Key；Key 不回显）",
     handler: async (_args: any, ctx: any) => {
       const url = await ctx.ui.input("接口地址（Base URL，如 https://api.example.com/v1）:");
       if (!url) return;
-      const id = await ctx.ui.input("模型名（model id，如 gpt-4o-mini）:");
-      if (!id) return;
+      const modelInput = await ctx.ui.input("模型名（model id，如 gpt-4o-mini；输入 all 自动获取该 URL 的全部模型）:");
+      if (!modelInput) return;
       const key = await askSecret(ctx, "API Key（不回显）:");
       if (key === undefined) return;
+      const baseUrl = String(url).trim().replace(/\/+$/, "");
+      const apiKey = String(key || "").trim();
+      let ids: string[] = [String(modelInput).trim()];
+      if (String(modelInput).trim().toLowerCase() === "all") {
+        try { ctx.ui.notify("正在获取该 URL 的全部模型...", "info"); } catch {}
+        const got = await fetchApiModelIds(baseUrl, apiKey);
+        if (!got.ids.length) {
+          ctx.ui.notify(`获取模型列表失败：${got.error || "未知错误"}\n请手动添加模型名。`, "warning");
+          const manual = await ctx.ui.input("请手动添加模型名（model id，如 gpt-4o-mini）:");
+          if (!manual || !String(manual).trim()) return;
+          ids = [String(manual).trim()];
+        } else {
+          ids = got.ids;
+        }
+      }
       const cfg = ccReadConfig();
       const list = ccExtras(cfg);
-      const entry = {
-        id: String(id).trim(),
-        name: String(id).trim(),
-        base_url: String(url).trim().replace(/\/+$/, ""),
-        api_key: String(key || "").trim(),
-        context_window: 128000,
-        max_tokens: 16384,
-      };
-      const kept = list.filter((m: any) => m.id !== entry.id);
-      kept.push(entry);
+      const kept = list.filter((m: any) => !ids.includes(String(m.id || m.model || "").trim()));
+      const added: any[] = [];
+      for (const id of ids) {
+        if (!id) continue;
+        const entry = {
+          id, name: id, base_url: baseUrl, api_key: apiKey,
+          context_window: 128000, max_tokens: 16384,
+        };
+        kept.push(entry);
+        added.push(entry);
+      }
       cfg.extra_models = kept;
       ccSaveConfig(cfg);
-      const provider = ccProviderConfig(entry);
-      try { pi.registerProvider(`cloud:${entry.id}`, provider); } catch {}
-      try { ctx.modelRegistry.registerProvider(`cloud:${entry.id}`, provider); } catch {}
-      ctx.ui.notify(
-        `已保存云端模型「${entry.id}」（API Key 保存在本机配置，600 权限，不回显）。\n用 /model 或 /chen-model 切换。`,
-        "info",
-      );
+      for (const entry of added) {
+        const provider = ccProviderConfig(entry);
+        try { pi.registerProvider(`cloud:${entry.id}`, provider); } catch {}
+        try { ctx.modelRegistry?.registerProvider?.(`cloud:${entry.id}`, provider); } catch {}
+      }
+      if (added.length === 1) {
+        ctx.ui.notify(
+          `已保存云端模型「${added[0].id}」（API Key 保存在本机配置，600 权限，不回显）。\n用 /model 或 /chen-model 切换。`,
+          "info",
+        );
+      } else {
+        const shown = added.slice(0, 30).map((e) => e.id).join("、");
+        ctx.ui.notify(
+          `已自动获取并保存 ${added.length} 个云端模型${added.length > 30 ? `（${shown} 等）` : `：${shown}`}。API Key 保存在本机配置（600 权限，不回显）。\n用 /model 或 /chen-model 切换。`,
+          "info",
+        );
+      }
     },
   });
 

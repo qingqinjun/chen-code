@@ -44,7 +44,7 @@ HELP_TEXT = """尘 code —— 终端编码助手（Pi 全屏界面，类似 che
 
 用法:
   chen code                    启动尘 code 全屏界面（首次运行进入 API 配置向导）
-  chen code --config           重新配置在线 API（Base URL / API Key / 模型）
+  chen code --config           重新配置在线 API（Base URL / API Key / 模型；模型输入 all 可自动获取该 URL 的全部模型）
   chen code --setup            只生成 Pi 独立配置并退出（不启动界面）
   chen code pull [目录]        一键从魔搭拉取尘模型（同 chen pull，支持断点续传）
   chen code download [目录]    pull 的别名
@@ -184,6 +184,80 @@ def load_config():
     return {}
 
 
+def _model_endpoints(base_url: str):
+    """OpenAI 兼容的模型列表端点候选（基于 /v1、/models 或裸域名）。"""
+    b = str(base_url or "").strip().rstrip("/")
+    if b.endswith("/chat/completions"):
+        b = b[: -len("/chat/completions")]
+    if b.endswith("/models"):
+        return [b]
+    out = [b + "/models"]
+    if not b.endswith("/v1"):
+        out.append(b + "/v1/models")
+    seen = []
+    for u in out:
+        if u not in seen:
+            seen.append(u)
+    return seen
+
+
+def _extract_model_ids(payload):
+    items = None
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        for key in ("data", "models", "result", "items"):
+            v = payload.get(key)
+            if isinstance(v, list):
+                items = v
+                break
+    ids = []
+    for item in items or []:
+        if isinstance(item, str):
+            v = item
+        elif isinstance(item, dict):
+            v = item.get("id") or item.get("name") or item.get("model") or item.get("model_name")
+        else:
+            v = None
+        if isinstance(v, str):
+            v = v.strip()
+            if v and v not in ids:
+                ids.append(v)
+    return ids
+
+
+def fetch_model_ids(base_url, api_key="", timeout=15):
+    """GET /models 获取该 API 的全部模型 id；返回 (ids, error)。"""
+    errors = []
+    for endpoint in _model_endpoints(base_url):
+        headers = {"Accept": "application/json", "User-Agent": "chen-code"}
+        if api_key:
+            headers["Authorization"] = "Bearer " + str(api_key)
+        req = urllib.request.Request(endpoint, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+            try:
+                data = json.loads(raw)
+            except Exception:
+                errors.append(f"{endpoint}: 返回不是 JSON")
+                continue
+            ids = _extract_model_ids(data)
+            if ids:
+                return ids, ""
+            errors.append(f"{endpoint}: 返回中没有模型列表")
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:120]
+            except Exception:
+                pass
+            errors.append(f"{endpoint}: HTTP {e.code} {detail}".strip())
+        except Exception as e:
+            errors.append(f"{endpoint}: {e}")
+    return [], "; ".join(errors[-2:])[:300]
+
+
 def setup_config(force=False):
     cfg = load_config()
     if cfg and not force:
@@ -202,11 +276,75 @@ def setup_config(force=False):
         entered = getpass.getpass(prompt).strip()
         key = entered or old_key
     model_default = os.environ.get("CHEN_CODE_MODEL", "").strip() or old.get("model") or "gpt-4o-mini"
-    model = input(f"模型名（如 gpt-4o-mini / deepseek-v4.1-flash，回车用 {model_default}）: ").strip() or model_default
+    model = ""
+    fetched_models = None
+    while not model:
+        entered = input(
+            f"模型名（如 gpt-4o-mini / deepseek-v4.1-flash；输入 all 自动获取该 URL 的全部模型，回车用 {model_default}）: "
+        ).strip()
+        if entered.lower() == "all":
+            print("正在获取该 API 的模型列表...")
+            ids, err = fetch_model_ids(base, key)
+            if not ids:
+                print(f"获取模型列表失败：{err or '未知错误'}")
+                print("获取失败，请手动添加模型名：")
+                continue
+            print(f"获取到 {len(ids)} 个模型：")
+            for i, mid in enumerate(ids, 1):
+                print(f"  {i}. {mid}")
+            choice = input(f"请选择要使用的模型（输入编号或模型名，回车用第 1 个 {ids[0]}）: ").strip()
+            if not choice:
+                model = ids[0]
+            elif choice.isdigit() and 1 <= int(choice) <= len(ids):
+                model = ids[int(choice) - 1]
+            elif choice in ids:
+                model = choice
+            else:
+                print(f"列表里没有「{choice}」，请重新输入模型名（或输入 all 重新获取）。")
+                continue
+            fetched_models = ids
+            break
+        if entered:
+            model = entered
+        elif model_default:
+            model = model_default
+        else:
+            print("模型名不能为空，请重新输入。")
     cfg = {"base_url": base.rstrip("/"), "api_key": key, "model": model}
     for k in ("context_window", "max_tokens"):
         if k in old:
             cfg[k] = old[k]
+    old_extras = old.get("extra_models")
+    if isinstance(old_extras, list):
+        cfg["extra_models"] = old_extras
+    if fetched_models:
+        # 输入 all 成功获取后：选中的作为主模型，其余全部存为云端模型，方便 /model 切换。
+        norm_base = base.rstrip("/")
+        keep = []
+        if isinstance(old_extras, list):
+            for m in old_extras:
+                if not isinstance(m, dict):
+                    continue
+                bu = str(m.get("base_url") or m.get("baseUrl") or "").rstrip("/")
+                if bu == norm_base:
+                    continue
+                if str(m.get("id") or "").strip() == model:
+                    continue
+                keep.append(m)
+        existing = {str(m.get("id") or "").strip() for m in keep if isinstance(m, dict)}
+        ctx_w = int(cfg.get("context_window", DEFAULT_CONTEXT_WINDOW))
+        max_t = int(cfg.get("max_tokens", DEFAULT_MAX_TOKENS))
+        for mid in fetched_models:
+            if mid == model or mid in existing:
+                continue
+            keep.append({
+                "id": mid, "name": mid, "base_url": norm_base, "api_key": key,
+                "context_window": ctx_w, "max_tokens": max_t,
+            })
+        cfg["extra_models"] = keep
+        other = len([m for m in fetched_models if m != model])
+        if other:
+            print(f"已把其余 {other} 个模型加入云端模型列表（可用 /model 或 /chen-model 切换）。")
     atomic_write_json(CONFIG_FILE, cfg)
     print(f"配置已保存到 {CONFIG_FILE}（权限 600）")
     return cfg

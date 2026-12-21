@@ -73,7 +73,7 @@ chen code download   # pull 的别名
 首次运行 `chen code` 会进入配置向导，询问三项：
 1. **API Base URL**（OpenAI 兼容，默认 `https://api.openai.com/v1`）
 2. **API Key**（隐藏输入，或设环境变量 `CHEN_CODE_API_KEY`）
-3. **模型名**（如 `gpt-4o-mini`、`deepseek-v4.1-flash`）
+3. **模型名**（如 `gpt-4o-mini`、`deepseek-v4.1-flash`；输入 `all` 会自动请求该 Base URL 的 `/models`，列出全部模型供你选择一个作为当前模型，其余自动加入云端模型列表；获取失败会提示「请手动添加模型名」并让你手动输入）
 
 配置保存到 `~/.config/chen-code/config.json`（权限 600）。可选字段 `context_window`（默认 128000）与 `max_tokens`（默认 16384）可手动编辑该文件调整。
 
@@ -205,13 +205,14 @@ GGUF 权重本身是纯文本模型，不能把插件“写进权重”。这里
 | `/ctx [N]` | 查看或修改在线模型的上下文窗口 `contextWindow`（默认 128000） |
 | `/t [N]` | 线程数设置（在线 API 不适用，仅 chen 本地 llama-server 使用） |
 | `/models` | 列出当前在线模型与已添加的云端模型 |
-| `/add-model` | 添加一个 OpenAI 兼容云端模型（URL、模型名、API Key 不回显） |
+| `/add-model` | 添加一个 OpenAI 兼容云端模型（URL、模型名可输入 `all` 自动获取该 URL 全部模型、API Key 不回显；获取失败提示手动添加） |
 | `/del-model <名称>` | 删除一个云端模型 |
 | `/chen-model` | 切换当前在线模型或已添加的云端模型（`/model` 内置为选择器） |
 
 > 与 chen 的区别：chen 的 `/create-key`、`/kill key`、`/URL setting`、`/ctx`、`/t` 面向本地 llama-server；
 > 尘 code 是纯在线 API 工具，因此 `/create-key`、`/kill key`、`/URL setting`、`/ctx` 改为管理尘 code 自己的在线 API 配置，
 > `/t` 保留指令名但提示在线 API 不适用；`/models`、`/add-model`、`/del-model`、`/chen-model` 管理额外的云端模型并保存到 `~/.config/chen-code/config.json`。
+> `/add-model` 和 `chen code --config` 的模型名输入 `all` 时，会调用该 URL 的 `/models`（先试 `{base}/models`，必要时再试 `{base}/v1/models`，带 `Authorization: Bearer <Key>`）自动获取全部模型；获取失败则提示「请手动添加模型名」。
 
 ### 旧版简单 REPL（`--simple`）
 
